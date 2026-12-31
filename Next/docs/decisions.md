@@ -1,0 +1,31 @@
+# Implementation decisions
+
+## D01 · Location and scope
+
+The fork owner requested an experimental branch based on
+[feature/new-year-revision at fork time](https://github.com/wotori/ImageGrid/tree/f2aa367d5fbce4a45a2d6989321c1dfbbbc81004).
+Keep the work in this repository under `Next/` on `feature/imagegrid-next`.
+The [boundary record](adr/001-boundaries.md) captures the resulting layout and baseline.
+
+## D02 · Dependency budget
+
+The first increment uses the Rust standard library, workspace packages and Python's standard
+library for test tooling. There are no new third-party dependencies to approve in this increment.
+Rust 1.97.1 is the pinned development toolchain. The interpreter is only needed for test tooling.
+
+Future decisions require the owner's approval **before** adding a production dependency.
+Record the exact version, license, purpose, alternatives and maintenance cost in the corresponding proposal.
+
+| Decision point | Candidate | Reason to consider it | Status |
+| --- | --- | --- | --- |
+| K05 | SQLite, public domain, plus a Rust binding such as rusqlite, MIT | Local transactions and migrations | Proposed |
+| K06–K08 | sha2, MIT or Apache-2.0, and a bounded image decoder | Content integrity and safe thumbnails | Proposed |
+| D01 | Tauri 2, MIT or Apache-2.0, React, MIT | Desktop integration and a replaceable web interface | Proposed |
+| H05 | MCP client, OAuth and system credential storage | Discover authorized tools and protect tokens | Evaluate later |
+
+## D03 · Storage and external access
+
+The initial model lives in memory. K05–K07 will add a versioned database, immutable originals
+and recovery. Keep data local by default. No automatic uploads, network credentials or paid
+operations are part of this increment. Deployment, signing, CI updates and paid verification
+each need separate authorization.

@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ImageGrid Next · Два отбора</title>
+<style>
+:root{color-scheme:dark;--bg:#181a1b;--panel:#222527;--line:#393d3f;--dim:#b3b9bb;--ink:#f4f3ec;--lime:#d8f58f;--soft:#34393a;--radius:10px;font:15px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg)}
+button{cursor:pointer;font:inherit;background:transparent;color:inherit;border:0;padding:0;touch-action:manipulation}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+button:disabled{opacity:.34;cursor:default}
+button:not(:disabled):active{transform:translateY(1px)}
+h1,h2,p{margin:0}
+main,header,footer{width:min(1360px,94%);margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:74px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:9px;font-size:19px;font-weight:650;letter-spacing:-.7px}
+.logo svg{width:30px}
+.beta{font-size:11px;letter-spacing:1px;font-weight:500;color:var(--dim);margin-left:5px}
+.seg{display:inline-flex;align-items:center;gap:3px;background:#111314;border-radius:10px;padding:4px;max-width:100%}
+.seg button,.plain,.primary{font-size:14px;font-weight:550;padding:9px 14px;border-radius:7px;line-height:1.35;white-space:nowrap}
+.seg button{color:var(--dim)}
+.seg button[aria-pressed=true]{color:white;background:#353a3d;box-shadow:0 1px 3px #0005}
+.seg button:hover,.plain:not(:disabled):hover{background:#414749;color:white}
+.plain{border:1px solid #45494b}
+.primary{color:#1f2813;background:var(--lime)}
+.primary:not(:disabled):hover{background:#e8ffb0}
+.icon{padding:7px 12px;font-size:18px}
+.intro,.tools,.heading,.purpose,.read,.step,.context-title,footer{display:flex;align-items:center;gap:10px}
+.intro{justify-content:space-between;gap:18px;padding:22px 0}
+.intro p{color:var(--dim);font-size:14px;margin-top:5px}
+h1{font-size:clamp(23px,2.4vw,36px);letter-spacing:-.04em;line-height:1.13}
+.purpose{flex-wrap:wrap;justify-content:end;flex:none}
+.purpose>span{font-size:13px;color:var(--dim)}
+.tools,.heading{justify-content:space-between;flex-wrap:wrap}
+.tools{background:#242729;border:1px solid var(--line);padding:10px 12px;border-radius:12px}
+.cluster{display:flex;gap:7px;align-items:center}
+.controls{margin-left:auto}
+#focusText{font-size:15px;font-weight:550;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#focusText small{margin-right:12px;color:var(--lime);font:13px ui-monospace,Menlo,monospace}
+#board{margin:10px 0 16px}
+.row{display:grid;grid-template-columns:144px minmax(0,1fr);align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #303436}
+.row:last-child{border-bottom:0}
+.label{text-align:left;padding-left:4px;line-height:1.5}
+.label .dot{display:inline-block;width:8px;height:8px;background:var(--color);border-radius:50%;margin:0 9px 1px 0}
+.label strong{font-weight:550;font-size:15px}
+.label small{font-size:12px;color:var(--dim);display:block;margin-left:17px}
+.cards{min-height:98px;display:flex;overflow-x:auto;gap:9px;align-items:center;padding:5px 4px;scrollbar-width:thin;scrollbar-color:#606768 transparent}
+.card{flex:0 0 155px;text-align:left;background:#272a2c;border:1px solid #3d4143;border-radius:8px;height:88px;position:relative;padding:11px 12px;display:flex;flex-direction:column;justify-content:space-between}
+.card:hover{background:#333739}
+.card small,.timing,.mono{font:12px/1.3 ui-monospace,"SFMono-Regular",Menlo,monospace;letter-spacing:-.02em;color:var(--dim)}
+.card small{display:flex;justify-content:space-between;align-items:center;width:100%;font-size:11px}
+.card b{font-size:14px;font-weight:550;line-height:1.2}
+.card[aria-pressed=true]{outline:2px solid var(--lime);outline-offset:1px;background:#343b31;border-color:transparent}
+.card[aria-pressed=true] small{color:var(--lime)}
+.empty{border:1px dashed #434849;border-radius:8px;font-size:13px;color:var(--dim);width:100%;height:86px;display:grid;place-items:center}
+.context{margin-top:5px;border:1px solid var(--line);border-radius:12px;background:#202325;overflow:hidden}
+.context-title{padding:13px 18px;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.context-title h2{font-size:15px;letter-spacing:-.01em;font-weight:550}
+#neighbors{display:grid;grid-template-columns:1fr 1.48fr 1fr}
+.source{display:flex;flex-direction:column;text-align:left;gap:8px;align-items:start;padding:19px 18px;min-height:139px;color:#c0c6c7;line-height:1.4;font-size:15px}
+.source + .source{border-left:1px solid var(--line)}
+.source.current{background:#282c29;color:var(--ink)}
+.source.current .quote{font:21px/1.24 Georgia,serif}
+.source.current .timing{color:var(--lime)}
+button.source:hover{background:#303436}
+.track{display:flex;align-items:end;height:27px;gap:4px}
+.track button{flex:1;background:linear-gradient(to top,#596266 var(--h),transparent var(--h));height:100%;border-radius:2px}
+.track button[aria-pressed=true]{background:var(--lime)}
+.track button:hover{background:#97a59b}
+#strip{padding:0 17px 15px}
+footer{padding:15px 0 24px;color:var(--dim);font-size:12px;justify-content:space-between;flex-wrap:wrap}
+kbd{border:1px solid #555b5e;padding:1px 4px;border-radius:4px;color:#e3e7e8}
+#help{display:flex;gap:15px;flex-wrap:wrap;line-height:1.9}
+#status{font-size:13px;color:var(--lime);min-height:18px;margin-left:5px}
+.poster{overflow:hidden;padding:0;width:150px;flex:0 0 150px;background:#111}
+.poster svg{width:100%;height:100%;display:block}
+.poster[aria-pressed=true]{border:1px solid transparent}
+.art .source{gap:9px;align-items:center;padding:14px}
+.art .source svg{width:90%;max-width:275px;display:block;border-radius:6px}
+.art .current svg{max-width:340px}
+.art .quote{font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;text-align:center}
+button.selected-filter{color:var(--lime)}
+#selection{min-width:139px;text-align:center}
+.hidden{display:none!important}
+@media(min-width:1450px){.card{height:103px;flex-basis:160px}}
+@media(max-width:930px){
+ .intro{align-items:flex-start;flex-direction:column;gap:12px;padding:15px 0}
+ .controls{margin-left:0}.tools{gap:9px}
+ .purpose{justify-content:start}.row{grid-template-columns:116px minmax(0,1fr)}
+ .source{font-size:14px;padding:13px}.source.current .quote{font-size:18px}
+ #focusText{padding:2px 3px}
+ #status{display:none}
+}
+@media(max-width:690px){
+ main,header,footer{width:93%}header{padding:12px 0;gap:10px}.logo{font-size:17px}
+ .logo svg{width:24px}.beta{font-size:10px}
+ header .seg{order:3;display:flex;width:100%}header .seg button{flex:1}
+ .seg button,.plain,.primary{font-size:13px;padding:8px 11px}.icon{font-size:16px}
+ .intro{gap:10px}.intro p{font-size:13px}.purpose>span{font-size:12px}
+ .tools{padding:8px;gap:7px}.controls{gap:5px;width:100%}
+ .controls .primary,.controls #down{flex:1}.controls .icon{min-width:35px}
+ #focusText{font-size:14px;max-width:100%}
+ .row{display:flex;flex-direction:column;align-items:stretch;gap:1px;padding:7px 0 3px}
+ .label{display:flex;align-items:center;gap:6px;padding:0 3px}
+ .label strong,.label small{font-size:13px}.label small{margin:0}
+ .label .dot{margin-right:6px}.cards{min-height:73px;gap:8px;padding-bottom:6px}
+ .card{height:68px;flex-basis:124px;padding:7px 9px}.card small{font-size:10px}.card b{font-size:13px}
+ .poster{padding:0;flex-basis:119px}.empty{height:65px}
+ #neighbors{display:flex;flex-direction:column}.source{min-height:0;padding:12px 14px;gap:5px}
+ .source + .source{border-left:0;border-top:1px solid var(--line)}
+ .art .source:not(.current) svg{display:none}
+ .art .source:not(.current) .quote{display:none}.context-title{padding:10px 14px}
+ #help{display:none}#selection{min-width:auto}#board{margin:5px 0 9px}
+ .timing{font-size:11px}.intro h1{font-size:24px}
+}
+</style>
+</head>
+<body>
+<header>
+<div class="logo"><svg viewBox="0 0 30 28" fill="#d8f58f" aria-hidden="true"><rect y="2" x="11" width="8" height="6" rx="1"/><rect y="11" x="1" width="8" height="6" rx="1"/><rect y="11" x="21" width="8" height="6" rx="1"/><rect y="20" x="1" width="8" height="6" rx="1"/><rect y="20" x="11" width="8" height="6" rx="1"/><rect y="20" x="21" width="8" height="6" rx="1"/></svg>
+ImageGrid <span class="beta">NEXT / ЭСКИЗ</span></div>
+<div class="seg" id="types" aria-label="Материал"></div>
+<button class="plain" id="save">Скачать финал ↓</button>
+</header>
+<main>
+<section class="intro">
+<div><h1 id="title"></h1><p id="subtitle"></p></div>
+<div class="purpose"><span>Отбор для</span><div class="seg" id="edits" aria-label="Задача"></div></div>
+</section>
+<div class="tools">
+<div id="focusText" aria-live="polite"></div>
+<div class="cluster controls">
+<button class="primary" id="up" title="Shift + ↑">↑ Поднять</button>
+<button class="plain" id="down" title="Shift + ↓">↓ Опустить</button>
+<button class="plain icon" id="undo" aria-label="Отменить" title="Отменить (U)">↶</button>
+<button class="plain icon" id="redo" aria-label="Повторить" title="Повторить (Shift + U)">↷</button>
+</div>
+</div>
+<div id="board" aria-label="Ленты"></div>
+<div class="heading" style="margin:0 0 14px">
+<button class="plain" id="isolate"></button>
+<span id="status" role="status"></span>
+<div class="cluster">
+<button id="prev" class="plain" aria-label="Назад по ленте">←</button>
+<span class="mono">по ленте</span>
+<button id="next" class="plain" aria-label="Вперёд по ленте">→</button>
+</div></div>
+<section class="context" aria-label="Исходный порядок">
+<div class="context-title"><h2 id="contextHead"></h2><span class="mono" id="contextPosition"></span></div>
+<div id="neighbors"></div>
+<div id="strip"><div class="track" id="track"></div></div>
+</section>
+</main>
+<footer>
+<div id="help"><span><kbd>←</kbd> <kbd>→</kbd> по ленте</span><span><kbd>Shift</kbd> + <kbd>↑</kbd> <kbd>↓</kbd> переместить</span><span><kbd>[</kbd> <kbd>]</kbd> по исходнику</span><span><kbd>U</kbd> отменить</span><span><kbd>F2</kbd> одна лента</span></div>
+<span>Демонстрационные данные · Состояние до перезагрузки</span>
+</footer>
+<script>
+const $=id=>document.getElementById(id)
+const pad=n=>String(n).padStart(2,'0')
+const time=n=>pad(Math.floor(n/60))+':'+pad(n%60)
+const levels=['Материал','Кандидаты','Финал']
+const colors=['#8c9499','#e4bc84','#d8f58f']
+const interview=[
+ [0,6,'Первая камера','Камеру я купил с первой зарплаты. А на плёнку денег уже не осталось.'],
+ [6,12,'Пустой видоискатель','Месяц ходил по городу с пустой камерой. Просто смотрел в видоискатель.'],
+ [12,16,'Привычный путь','Каждый день я шёл на работу через один и тот же рынок.'],
+ [16,22,'Синий тент','В дождь ставили синий тент, и даже у яблок был цвет моря.'],
+ [22,26,'Утренний трамвай','В семь пятнадцать первый трамвай поворачивал за угол.'],
+ [26,32,'Пауза в очереди','Все на секунду оборачивались на звонок. Я начал ждать эту секунду.'],
+ [32,38,'Внутри кадра','В тот день я наконец зарядил плёнку. Стоял ровно там, где всегда.'],
+ [38,44,'Промах','Трамвай проехал. Я нажал на спуск слишком поздно.'],
+ [44,49,'Шаг в сторону','А потом девочка в очереди шагнула в сторону, и за ней открылось море.'],
+ [49,53,'Последний кадр','Это был тридцать шестой кадр. Плёнка кончилась.'],
+ [53,60,'Контактный лист','Дома я напечатал все кадры на одном листе, чтобы увидеть утро целиком.'],
+ [60,66,'Выбор','В итоге оставил два. На одном все смотрят налево, а на другом уже никто.']
+]
+const titles=['Полдень','Вид с платформы','Волна','Меридиан','Мост','Солнце','Поворот','Сдвиг','Восход','Прилив','Тень','Кольцо']
+const palettes=[['#ed5628','#f4e3bf','#151515'],['#19483a','#f7a037','#ede6c6'],['#1348bd','#faeec6','#fb7964'],['#eee3c5','#292426','#ed5025'],['#e3b6d2','#441c33','#fe552d'],['#e9c54c','#e44122','#1b2725']]
+function art(i){
+ const [a,b,c]=palettes[i%6], k=i%4, x=108+(i%3)*15
+ const shapes=[
+  '<circle cx="'+x+'" cy="40" r="44" fill="'+b+'"/>'+Array.from({length:6},(_,j)=>'<path d="M66 '+(72+j*5)+'h110" stroke="'+c+'" stroke-width="2.4"/>').join(''),
+  Array.from({length:9},(_,j)=>'<circle cx="128" cy="68" r="'+(7+j*7)+'" fill="none" stroke="'+(j%2?c:b)+'" stroke-width="5"/>').join(''),
+  '<path fill="'+b+'" d="M65 114 Q85 -2 142 -9 L200 0 200 114Z"/><circle fill="'+c+'" r="27" cx="'+x+'" cy="55"/>',
+  '<circle cx="'+x+'" cy="42" r="39" fill="'+b+'"/><path fill="'+c+'" d="M64 104 172 10 181 110Z"/><path d="M121 98 174 49" stroke="'+a+'" stroke-width="5"/>'
+ ]
+ return '<svg aria-hidden="true" viewBox="0 0 170 100" preserveAspectRatio="xMidYMid slice"><rect width="170" height="100" fill="'+a+'"/>'+shapes[k]+'<g font-family="Helvetica,Arial,sans-serif" fill="'+c+'"><text x="10" y="25" font-size="18" font-weight="900" letter-spacing="-1">ТИХИЙ</text><text x="10" y="43" font-size="18" font-weight="900" letter-spacing="-1">ПОРТ</text><text x="10" y="87" font-family="monospace" font-size="10">Nº '+pad(i+1)+'</text></g></svg>'
+}
+const sets=[
+ {label:'Интервью',title:'Город на плёнке',desc:'12 фрагментов одной расшифровки. Подними «Паузу в очереди» и переключи отбор.',context:'Соседние реплики',edits:['Тизера','Фильма'],start:5,
+  items:interview.map(([a,b,title,quote],i)=>({id:'cut-'+i,title,quote,time:time(a),ref:{source:'interview-01',startMs:a*1000,endMs:b*1000}})),
+  init:[[0,2,0,1,0,1,0,0,2,1,0,1],[1,1,0,2,1,0,0,0,1,0,2,1]]},
+ {label:'Афиши',title:'Тихий порт',desc:'12 эскизов одной серии. Сравни варианты в финале и вернись к соседям в серии.',context:'Соседние варианты',edits:['Печати','Экрана'],start:5,
+  items:titles.map((title,i)=>({id:'design-'+i,title,quote:title,art:art(i),ref:{source:'poster-'+pad(i+1)+'.svg',series:'Тихий порт',ordinal:i+1}})),
+  init:[[1,0,1,2,0,1,0,0,1,2,0,0],[0,2,0,1,1,2,0,0,0,1,0,1]]}
+]
+const sessions=sets.map(s=>s.init.map(initial=>({ranks:initial.slice(),past:[],future:[]})))
+let type=0,edit=0,focus=sets[0].start,isolated=false
+const current=()=>sessions[type][edit]
+const ids=()=>sets[type].items.map((_,i)=>i)
+const lane=r=>ids().filter(i=>current().ranks[i]===r)
+function move(d){
+ const s=current(),from=s.ranks[focus],to=from+d
+ if(to<0||to>2)return
+ s.past.push({i:focus,from,to});s.future.length=0;s.ranks[focus]=to
+ render('№ '+pad(focus+1)+' → '+levels[to])
+}
+function historyStep(redo){
+ const s=current(),e=(redo?s.future:s.past).pop()
+ if(!e)return
+ focus=e.i;s.ranks[focus]=redo?e.to:e.from
+ ;(redo?s.past:s.future).push(e)
+ render(redo?'Действие повторено':'Действие отменено')
+}
+function go(i){
+ if(i===undefined || i<0 || i>=sets[type].items.length)return
+ focus=i;render()
+}
+function step(d){const row=lane(current().ranks[focus]);go(row[row.indexOf(focus)+d])}
+function segment(id,labels,selected,cb){
+ const el=$(id);el.replaceChildren()
+ labels.forEach((v,i)=>{const b=document.createElement('button');b.textContent=v;b.setAttribute('aria-pressed',String(selected===i));b.onclick=()=>cb(i);el.append(b)})
+}
+function render(message=''){
+ const active=document.activeElement?.dataset.key
+ const s=current(), z=sets[type], rank=s.ranks[focus], item=z.items[focus]
+ segment('types',sets.map(s=>s.label),type,i=>{if(i===type)return;type=i;edit=0;focus=sets[type].start;isolated=false;render()})
+ segment('edits',z.edits,edit,i=>{edit=i;isolated=false;render('У каждого отбора свои решения и своя история')})
+ $('title').textContent=z.title;$('subtitle').textContent=z.desc
+ $('focusText').innerHTML='<small>№ '+pad(focus+1)+'</small>'+item.title
+ $('status').textContent=message
+ $('up').disabled=rank===2;$('down').disabled=rank===0
+ $('undo').disabled=!s.past.length;$('redo').disabled=!s.future.length
+ $('save').disabled=!lane(2).length
+ const row=lane(rank);$('prev').disabled=row[0]===focus;$('next').disabled=row.at(-1)===focus
+ $('isolate').textContent=isolated?'Показать все ленты':'Только «'+levels[rank]+'»'
+ $('isolate').setAttribute('aria-pressed',String(isolated))
+ const scroll=Object.fromEntries(Array.from(document.querySelectorAll('.cards'),el=>[el.id,el.scrollLeft]))
+ $('board').replaceChildren()
+ for(const r of [2,1,0]){
+  if(isolated&&r!==rank)continue
+  const list=lane(r)
+  const section=document.createElement('div')
+  section.className='row';section.style.setProperty('--color',colors[r])
+  section.innerHTML='<div class="label"><strong><span class="dot"></span>'+levels[r]+'</strong><small>'+list.length+' из '+z.items.length+'</small></div><div class="cards" id="r'+r+'"></div>'
+  $('board').append(section)
+  const group=$('r'+r)
+  if(!list.length)group.innerHTML='<span class="empty">Сюда можно переместить карточку</span>'
+  for(const i of list){
+   const el=document.createElement('button'),v=z.items[i]
+   el.className='card'+(v.art?' poster':'');el.dataset.key=v.id
+   el.setAttribute('aria-label','№ '+(i+1)+' '+v.title);el.setAttribute('aria-pressed',String(i===focus))
+   el.innerHTML=v.art||'<small><span>№ '+pad(i+1)+'</span><span>'+v.time+'</span></small><b>'+v.title+'</b>'
+   el.onclick=()=>go(i);group.append(el)
+  }
+  group.scrollLeft=scroll[group.id]||0
+  if(r===rank){
+   const chosen=group.querySelector('[aria-pressed=true]')
+   const a=chosen.getBoundingClientRect(),b=group.getBoundingClientRect()
+   if(a.left<b.left+2||a.right>b.right-2)group.scrollLeft+=a.left-b.left+(a.width-b.width)/2
+  }
+ }
+ $('neighbors').replaceChildren();$('neighbors').className=type?'art':''
+ $('contextHead').textContent=z.context
+ $('contextPosition').textContent=type?'Вариант '+pad(focus+1)+' / 12':item.time+' — '+time(item.ref.endMs/1000)+'  /  01:06'
+ for(const i of [focus-1,focus,focus+1]){
+  const v=z.items[i],el=document.createElement(i===focus||!v?'div':'button')
+  el.className='source'+(i===focus?' current':'')
+  if(v){
+   const label=(i===focus?'Выбрано':i<focus?'← До':'После →')
+   el.innerHTML='<span class="timing">'+label+' · № '+pad(i+1)+(v.time?' · '+v.time:' · '+v.title)+'</span>'+(v.art||'')+(!v.art?'<span class="quote">'+v.quote+'</span>':'')
+   if(i!==focus)el.onclick=()=>go(i)
+  }else el.innerHTML='<span class="timing">'+(i<0?'Начало':'Конец')+'</span>'
+  $('neighbors').append(el)
+ }
+ $('track').replaceChildren()
+ ids().forEach(i=>{
+  const b=document.createElement('button')
+  b.style.setProperty('--h',[21,52,79][s.ranks[i]]+'%');b.setAttribute('aria-pressed',String(i===focus))
+  b.title=z.items[i].title;b.setAttribute('aria-label','В исходнике · '+b.title)
+  b.onclick=()=>go(i);$('track').append(b)
+ })
+ if(active)document.querySelector('.card[aria-pressed=true]')?.focus({preventScroll:true})
+}
+$('up').onclick=()=>move(1);$('down').onclick=()=>move(-1)
+$('undo').onclick=()=>historyStep(false);$('redo').onclick=()=>historyStep(true)
+$('isolate').onclick=()=>{isolated=!isolated;render()}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1)
+$('save').onclick=()=>{
+ const z=sets[type],picks=lane(2).map(i=>{const {id,title,ref,quote,art}=z.items[i];return {id,title,ref,...(!art?{quote}:{}),position:i+1}})
+ const blob=new Blob([JSON.stringify({demo:true,title:z.title,selection:z.edits[edit],picks},null,2)],{type:'application/json'})
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='picks-'+['interview','posters'][type]+'-'+(edit+1)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+document.addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.altKey||e.metaKey)return
+ let action=({ArrowLeft:()=>step(-1),ArrowRight:()=>step(1),KeyU:()=>historyStep(e.shiftKey),BracketLeft:()=>go(focus-1),BracketRight:()=>go(focus+1),F2:()=>{isolated=!isolated;render()},Escape:()=>{isolated=false;render()}})[e.code]
+ if(e.shiftKey&&['ArrowUp','ArrowDown'].includes(e.code))action=()=>move(e.code==='ArrowUp'?1:-1)
+ if(action){e.preventDefault();action()}
+})
+render()
+</script>
+</body>
+</html>

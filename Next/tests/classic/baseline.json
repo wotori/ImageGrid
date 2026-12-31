@@ -1,0 +1,15 @@
+{
+  "tag": "v4.0.16a",
+  "commit": "1116387fa0c3623a8c8541f5a830c40f88ec31ab",
+  "branch_point": "f2aa367d5fbce4a45a2d6989321c1dfbbbc81004",
+  "inputs": [
+    "Viewer/imagegrid/data.js",
+    "Viewer/imagegrid/file.js",
+    "Viewer/doc/index-guide.md",
+    "Viewer/test"
+  ],
+  "sketch_sha256": {
+    "ImageGrid-Visual-Project.html": "9c2d4c59bf8c667d892f4c38a693109ca6c52241dd783e7d68cdb6c5a5ab271e",
+    "ImageGrid-Next.html": "b9e0bfee44b373987be7285156710059bd8e96e143cb14c86d213e25a20754c5"
+  }
+}

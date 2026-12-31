@@ -1,0 +1,92 @@
+{
+  "scenario": "S3",
+  "version": 1,
+  "provider": "simulated-remote",
+  "unit": "test-credit",
+  "initial": {
+    "limit": 100,
+    "spent": 40,
+    "reserved": 20
+  },
+  "independentCases": [
+    {
+      "id": "no-consent",
+      "allowedUploads": 0,
+      "quotes": 0,
+      "submits": 0
+    },
+    {
+      "id": "quote-only",
+      "dataConsent": true,
+      "spendConsent": false,
+      "quotes": 1,
+      "submits": 0
+    },
+    {
+      "id": "over",
+      "requests": [
+        41
+      ],
+      "newReserve": 0,
+      "submits": 0
+    },
+    {
+      "id": "double-click",
+      "requests": [
+        40,
+        40
+      ],
+      "sameApproval": true,
+      "newReserve": 40,
+      "submits": 1
+    },
+    {
+      "id": "concurrent",
+      "requests": [
+        30,
+        30
+      ],
+      "sameApproval": false,
+      "newReserve": 30,
+      "submits": 1
+    },
+    {
+      "id": "expired",
+      "requests": [
+        10
+      ],
+      "expired": true,
+      "newReserve": 0,
+      "submits": 0
+    },
+    {
+      "id": "lost-ack",
+      "requests": [
+        10
+      ],
+      "submits": 1,
+      "restartSubmits": 0,
+      "unresolvedReserve": 10
+    },
+    {
+      "id": "partial",
+      "slotPrices": [
+        10,
+        10,
+        10,
+        10
+      ],
+      "states": [
+        "ready",
+        "ready",
+        "rejected",
+        "unknown"
+      ],
+      "confirmedSpend": 20,
+      "confirmedRefundOrNoCharge": 10,
+      "unresolvedReserve": 10,
+      "storedItems": 2,
+      "restartSubmits": 0
+    }
+  ]
+}
