@@ -92,7 +92,17 @@ impl Control {
         let ids = p.simulated_runs()?;
         if let Some(id) = selected.as_ref().or(ids.first()) {
             let bill = p.accounting(id)?;
-            view["run"] = json!(p.run(id)?);
+            let run = p.run(id)?;
+            let slots = run
+                .slots
+                .iter()
+                .map(|slot| {
+                    json!({
+                        "number":slot.number, "state":slot.state, "item":slot.item
+                    })
+                })
+                .collect::<Vec<_>>();
+            view["run"] = json!({"id":run.id,"label":run.label,"historical":run.historical,"model":run.snapshot.request.model,"slots":slots});
             view["accounting"] = json!(bill);
         }
         view["ids"] = json!(ids);

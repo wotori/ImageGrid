@@ -49,3 +49,30 @@ pub fn reserve(p: &mut Project, refs: &[&str]) -> String {
     p.reserve_demo(rev, &id, &fingerprint).unwrap();
     id
 }
+
+#[allow(dead_code)]
+pub fn guarded(
+    scenario: imagegrid_providers::simulation::Scenario,
+    count: u8,
+) -> (
+    tempfile::TempDir,
+    Project,
+    imagegrid_providers::simulation::Simulator,
+    String,
+) {
+    use imagegrid_jobs::consent::Gate;
+    use imagegrid_providers::simulation::Simulator;
+    let (tmp, mut p, _) = setup();
+    let mut st = p.studio().unwrap();
+    st.book.drafts[0].params.count = count;
+    p.save_book(st.revision, &st.book).unwrap();
+    let mut s = Simulator {
+        scenario,
+        ..Default::default()
+    };
+    let mut g = Gate::default();
+    let t = g.review(&p, &s).unwrap().ticket.clone();
+    let id = g.estimate(&p, &t, &mut s).unwrap().id.clone();
+    g.approve(&mut p, &id, &s).unwrap();
+    (tmp, p, s, id)
+}

@@ -1,5 +1,5 @@
 mod common;
-use imagegrid_jobs::consent::Gate;
+use imagegrid_jobs::{consent::Gate, dispatch::dispatch};
 use imagegrid_providers::simulation::Simulator;
 use imagegrid_storage::project::*;
 fn offer(p: &Project, price: u64) -> (Gate, Simulator, String) {
@@ -42,6 +42,12 @@ fn no_spend_without_a_separate_bounded_and_current_approval() {
     assert_eq!(p.stop_waiting(&id).unwrap(), 1);
     assert_eq!(p.stop_waiting(&id).unwrap(), 0);
     assert_eq!(p.budget().unwrap().reserved, 20);
+    let (mut g, mut service, key) = offer(&p, 40);
+    g.approve(&mut p, &key, &service).unwrap();
+    assert!(g.approve(&mut p, &key, &service).is_err());
+    assert_eq!(dispatch(&mut p, &mut service, &key).unwrap(), 1);
+    assert_eq!(dispatch(&mut p, &mut service, &key).unwrap(), 0);
+    assert_eq!(service.submitted.len(), 1);
 }
 #[test]
 fn race_for_last_forty_across_connections() {
@@ -54,7 +60,13 @@ fn race_for_last_forty_across_connections() {
             let mut other = Project::open(&tmp.path().join("city"), Access::ReadWrite).unwrap();
             std::thread::spawn(move || {
                 barrier.wait();
-                g.approve(&mut other, &id, &s).is_ok()
+                let mut service = s;
+                if g.approve(&mut other, &id, &service).is_err() {
+                    return false;
+                }
+                assert_eq!(dispatch(&mut other, &mut service, &id).unwrap(), 1);
+                assert_eq!(service.submitted.len(), 1);
+                true
             })
         })
         .collect::<Vec<_>>();

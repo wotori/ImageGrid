@@ -71,3 +71,32 @@ fn stop_on_price_drift_and_misbound_identifiers() {
     assert_eq!(dispatch(&mut p, &mut s, &id).unwrap(), 1);
     assert_eq!(s.submitted[0].1, 2)
 }
+
+#[test]
+fn changes_after_approval_stop_before_claim() {
+    let (_tmp, mut p, _) = common::setup();
+    let mut s = Simulator::default();
+    let id = approved(&mut p, &mut s);
+    for mode in 0..6 {
+        s.terms = Default::default();
+        s.missing = None;
+        s.disconnected = false;
+        match mode {
+            0 => s.missing = Some(Call::Status),
+            1 => s.terms.scope.workspace.0.push_str("-other"),
+            2 => s.disconnected = true,
+            3 => s.terms.scope = imagegrid_providers::mock::scope(),
+            4 => s.terms.schema.push('2'),
+            _ => s.now = 121,
+        }
+        assert!(dispatch(&mut p, &mut s, &id).is_err());
+    }
+    assert!(s.submitted.is_empty());
+    assert!(
+        p.run(&id)
+            .unwrap()
+            .slots
+            .iter()
+            .all(|slot| slot.attempt == 0)
+    );
+}

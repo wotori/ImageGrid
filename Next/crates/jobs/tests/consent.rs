@@ -46,3 +46,15 @@ fn invalidate_changed_destination_draft_or_original_before_first_transfer() {
     assert!(gate.estimate(&p, &key, &mut s).is_err());
     assert!(s.calls.is_empty())
 }
+
+#[test]
+fn changed_model_cannot_use_an_old_transfer_ticket() {
+    let (_tmp, mut p, _) = common::setup();
+    let (mut g, mut s) = (Gate::default(), Simulator::default());
+    let ticket = g.review(&p, &s).unwrap().ticket.clone();
+    let mut state = p.studio().unwrap();
+    state.book.drafts[0].model = "auto".into();
+    p.save_book(state.revision, &state.book).unwrap();
+    assert!(g.estimate(&p, &ticket, &mut s).is_err());
+    assert!(s.calls.is_empty());
+}

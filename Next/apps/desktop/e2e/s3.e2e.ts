@@ -26,6 +26,26 @@ test('S3 consent, partial results and recovery on disk', async ({ page }, info) 
 			if (cmd === 'studio' && args.action.op === 'simulation')
 				calls.push(args.action.action.kind)
 			const answer = await native.call(cmd, args)
+			if (cmd === 'studio' && args.action.op === 'simulation') {
+				const raw = JSON.stringify(answer)
+				for (const marker of ['Личная пометка', 's3-token', 's3-signed-url'])
+					expect(raw).not.toContain(marker)
+				if (args.action.action.kind === 'read') {
+					const spoof = await native.call('studio', {
+						...args,
+						action: {
+							op: 'simulation',
+							action: {
+								kind: 'review',
+								scenario: 'normal',
+								provider: 'local',
+								price: 0,
+							},
+						},
+					})
+					expect(spoof.error).toBeTruthy()
+				}
+			}
 			if (cmd === 'thumbnail' && answer.ok)
 				answer.ok = Buffer.from(answer.ok).toString('base64')
 			return answer

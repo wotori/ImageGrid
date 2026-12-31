@@ -26,7 +26,10 @@ type View = {
 	budget: { limit: number; reserved: number; available: number; spent: number }
 	review?: Review
 	offer?: Offer
-	run?: Run
+	run?: Pick<Run, 'id' | 'label' | 'historical'> & {
+		model: string
+		slots: Pick<Run['slots'][number], 'number' | 'state' | 'item'>[]
+	}
 	accounting?: { offer: Offer; charges: Charge[] }
 }
 const states: Record<string, string> = {
@@ -265,9 +268,8 @@ export function Queue({
 												)}
 											</div>
 											<small>
-												{cases[account.offer.scenario]} ·{' '}
-												{run.snapshot.request.model} · смета{' '}
-												{account.offer.total} test-credit
+												{cases[account.offer.scenario]} · {run.model} ·
+												смета {account.offer.total} test-credit
 												{run.historical ? ' · архив, только чтение' : ''}
 											</small>
 											{run.slots.map((slot, i) => {

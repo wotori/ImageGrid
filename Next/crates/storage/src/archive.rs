@@ -186,8 +186,13 @@ fn report(p: &Project, focus: &str) -> Result<(Vec<u8>, Vec<u8>), Error> {
             ensure(last.get(&(&run.id, slot.number)).copied() == Some(&slot.state))?;
         }
     }
+    let payment = if runs.iter().any(|r| r.snapshot.valid_guarded()) {
+        "без реальных списаний"
+    } else {
+        "0 кредитов"
+    };
     let mut text = format!(
-        "ImageGrid Next · {} · Личная история проекта\nСимуляция · 0 кредитов. Внешних данных нет. Модель и стоимость указаны симулятором. Seed неизвестен.\n",
+        "ImageGrid Next · {} · Личная история проекта\nСимуляция · {payment}. Внешних данных нет. Модель и стоимость указаны симулятором. Seed неизвестен.\n",
         meta.title
     );
     let mut todo = VecDeque::from([focus.to_string()]);
@@ -234,10 +239,6 @@ fn report(p: &Project, focus: &str) -> Result<(Vec<u8>, Vec<u8>), Error> {
         ledger.push(crate::billing::receipt(&p.db, run)?);
     }
     if !ledger.is_empty() {
-        text = text.replace(
-            "Симуляция · 0 кредитов.",
-            "Симуляция · без реальных списаний.",
-        );
         text.push_str("\nУчебный бюджет · test-credit. Реальных списаний нет.\n");
         for entry in &ledger {
             for c in &entry.charges {

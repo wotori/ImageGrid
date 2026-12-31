@@ -1,26 +1,12 @@
 mod common;
-use imagegrid_jobs::{consent::Gate, dispatch::dispatch, recovery::*};
+use imagegrid_jobs::{dispatch::dispatch, recovery::*};
 use imagegrid_providers::{
     Call,
     simulation::{Scenario, Simulator},
 };
 use imagegrid_storage::project::{Access, Project};
 
-fn setup(scenario: Scenario, count: u8) -> (tempfile::TempDir, Project, Simulator, String) {
-    let (tmp, mut p, _) = common::setup();
-    let mut st = p.studio().unwrap();
-    st.book.drafts[0].params.count = count;
-    p.save_book(st.revision, &st.book).unwrap();
-    let mut s = Simulator {
-        scenario,
-        ..Default::default()
-    };
-    let mut g = Gate::default();
-    let t = g.review(&p, &s).unwrap().ticket.clone();
-    let id = g.estimate(&p, &t, &mut s).unwrap().id.clone();
-    g.approve(&mut p, &id, &s).unwrap();
-    (tmp, p, s, id)
-}
+use common::guarded as setup;
 #[test]
 fn partial_settlement_is_idempotent_and_archives_are_inert() {
     let (tmp, mut p, mut s, id) = setup(Scenario::Partial, 4);

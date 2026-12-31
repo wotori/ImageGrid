@@ -152,8 +152,29 @@ impl Project {
                 Err(Error::CommandConflict)
             };
         }
-        if tx.prepare("SELECT 1 FROM runs JOIN slots ON runs.id=slots.run WHERE historical=0 AND fingerprint=? AND state IN ('sending','unknown')")?.exists([&offer.fingerprint])? {
-            return Err(Error::InvalidInput("Resolve unknown submission first".into()));
+        // A renamed draft, edited private note or different batch size still
+        // represents the same individual wire request. Do not retry it silently.
+        {
+            let sql="SELECT DISTINCT r.snapshot FROM runs r JOIN slots s ON r.id=s.run JOIN approvals a ON r.id=a.run
+                WHERE historical=0 AND s.state IN ('sending','unknown')";
+            let mut query = tx.prepare(sql)?;
+            let mut rows = query.query([])?;
+            while let Some(row) = rows.next()? {
+                let prior: RunSnapshot = decode(row.get(0)?)?;
+                let key = |s: &RunSnapshot| {
+                    imagegrid_providers::higgsfield::generation::params(
+                        &s.request,
+                        &s.attachments.iter().flatten().cloned().collect::<Vec<_>>(),
+                        true,
+                    )
+                    .map_err(|_| Error::InvalidProject)
+                };
+                if key(&prior)? == key(snap)? {
+                    return Err(Error::InvalidInput(
+                        "Resolve unknown submission first".into(),
+                    ));
+                }
+            }
         }
         if offer.total > u64::from(totals(&tx)?.available) {
             return Err(Error::InvalidInput("Budget exhausted".into()));
