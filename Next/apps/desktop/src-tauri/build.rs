@@ -3,6 +3,7 @@ fn main() {
         "open_project",
         "close_project",
         "request",
+        "watch_drop",
         "choose_inputs",
         "confirm_import",
         "cancel_import",

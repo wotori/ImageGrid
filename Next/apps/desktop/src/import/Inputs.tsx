@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState } from 'react'
 import type { View } from '../bridge/client'
 
@@ -21,6 +21,7 @@ export function Inputs({ view, refresh }: { view: View; refresh: () => void }) {
 	const [message, setMessage] = useState('')
 	const [error, setError] = useState('')
 	const locked = useRef(false)
+	const committing = useRef(false)
 	const epoch = useRef(0)
 
 	function failed(e: unknown) {
@@ -30,11 +31,9 @@ export function Inputs({ view, refresh }: { view: View; refresh: () => void }) {
 		if (locked.current) return
 		locked.current = true
 		const seq = ++epoch.current
-		if (choice !== 'drop') {
-			setStatus('Проверяем файлы…')
-			setError('')
-			setMessage('')
-		}
+		setStatus('Проверяем файлы…')
+		setError('')
+		setMessage('')
 		try {
 			const data = await invoke<Preview | null>('choose_inputs', { session, choice })
 			if (seq !== epoch.current) return
@@ -53,11 +52,15 @@ export function Inputs({ view, refresh }: { view: View; refresh: () => void }) {
 		}
 	}
 	useEffect(() => {
-		const interval = setInterval(() => {
-			if (!locked.current) void choose('drop')
-		}, 800)
+		let active = true
+		const ready = new Channel<null>(() => {
+			if (active && !locked.current) void choose('drop')
+		})
+		void invoke('watch_drop', { session, ready }).catch((e) => {
+			if (active) failed(e)
+		})
 		return () => {
-			clearInterval(interval)
+			active = false
 			epoch.current++
 		}
 	}, [session])
@@ -66,7 +69,7 @@ export function Inputs({ view, refresh }: { view: View; refresh: () => void }) {
 			await invoke('cancel_import', { session })
 			// An in-flight confirmation returns its definitive outcome, even if it
 			// already reached the commit boundary when the user requested cancel.
-			if (status === 'Импортируем…') return
+			if (committing.current) return
 			epoch.current++
 			setPreview(null)
 			setStatus('')
@@ -76,7 +79,8 @@ export function Inputs({ view, refresh }: { view: View; refresh: () => void }) {
 		}
 	}
 	async function confirm() {
-		if (!preview || status) return
+		if (!preview || status || committing.current) return
+		committing.current = true
 		const seq = ++epoch.current
 		setStatus('Импортируем…')
 		try {
@@ -88,6 +92,7 @@ export function Inputs({ view, refresh }: { view: View; refresh: () => void }) {
 		} catch (e) {
 			if (seq === epoch.current) failed(e)
 		} finally {
+			committing.current = false
 			if (seq === epoch.current) {
 				locked.current = false
 				setPreview(null)

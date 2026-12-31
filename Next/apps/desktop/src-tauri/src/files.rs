@@ -84,3 +84,12 @@ pub async fn relink(
         .await
         .map_err(|_| "Восстановление прервано.")?
 }
+
+#[tauri::command]
+pub fn watch_drop(
+    state: State<'_, Workspace>,
+    session: String,
+    ready: tauri::ipc::Channel<()>,
+) -> Result<(), String> {
+    state.get(&session)?.media.watch(ready)
+}

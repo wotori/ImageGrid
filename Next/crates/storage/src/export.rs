@@ -159,6 +159,17 @@ impl Project {
         if meta.schema != SCHEMA {
             return Err(Error::UnsupportedSchema(meta.schema));
         }
+        // A catalog row can survive without an original relation in a
+        // partially recovered project. A private copy must be self-contained.
+        if tx
+            .prepare(
+                "SELECT 1 FROM sources s LEFT JOIN originals o ON o.source_id=s.id
+          WHERE o.source_id IS NULL",
+            )?
+            .exists([])?
+        {
+            return Err(Error::DamagedBlob);
+        }
         let id = Uuid::new_v4().to_string();
         stage(dest, |folder| {
             let mut target = Project::create(folder, &id, &meta.title)?;
@@ -251,6 +262,17 @@ mod tests {
         });
         assert!(err.is_err());
         assert_eq!(fs::read_dir(dest).unwrap().count(), 0);
+    }
+    #[test]
+    fn cannot_claim_a_portable_copy_for_a_source_without_an_object() {
+        let root = tempfile::tempdir().unwrap();
+        let db = Project::create(&root.path().join("p"), "p", "test").unwrap();
+        db.db
+            .execute("INSERT INTO sources(id) VALUES('missing')", [])
+            .unwrap();
+        let dest = root.path().join("copy");
+        assert!(matches!(db.portable(&dest), Err(Error::DamagedBlob)));
+        assert!(!dest.exists());
     }
     #[test]
     fn full_disk_during_build_does_not_publish() {

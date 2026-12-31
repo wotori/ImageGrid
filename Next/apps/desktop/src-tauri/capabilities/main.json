@@ -7,6 +7,7 @@
     "allow-open-project",
     "allow-close-project",
     "allow-request",
+    "allow-watch-drop",
     "allow-choose-inputs",
     "allow-confirm-import",
     "allow-cancel-import",

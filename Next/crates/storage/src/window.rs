@@ -33,6 +33,14 @@ pub struct Window {
 
 impl Project {
     pub fn window(&self, selection: Option<&str>, offset: i64) -> Result<Window, Error> {
+        self.read_window(selection, Some(offset))
+    }
+
+    pub fn focused_window(&self, selection: Option<&str>) -> Result<Window, Error> {
+        self.read_window(selection, None)
+    }
+
+    fn read_window(&self, selection: Option<&str>, offset: Option<i64>) -> Result<Window, Error> {
         let tx = self.db.unchecked_transaction()?;
         let meta = metadata(&tx)?;
         let selections = self.selections()?;
@@ -55,7 +63,20 @@ impl Project {
             [],
             |r| r.get(0),
         )?;
-        let offset = offset.clamp(0, ((count - 1) / PAGE) * PAGE);
+        let offset = match (offset, focus.as_deref()) {
+            (Some(start), _) => start.clamp(0, ((count - 1) / PAGE) * PAGE),
+            (None, Some(id)) => {
+                let before: i64 = tx.query_row(
+                    "SELECT count(*) FROM sequence_items
+                    WHERE sequence_id='main' AND ordinal < (SELECT ordinal FROM sequence_items
+                    WHERE sequence_id='main' AND item_id=?1)",
+                    [id],
+                    |r| r.get(0),
+                )?;
+                before / PAGE * PAGE
+            }
+            (None, None) => 0,
+        };
         let cards = {
             let mut query = tx.prepare(
                 "SELECT q.item_id, CASE WHEN ?1 IS NULL THEN 'material' ELSE p.ribbon_id END,

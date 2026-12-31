@@ -115,7 +115,7 @@ impl Workspace {
                 .create_selection(0, "main", "Основной")
                 .map_err(explain)?;
         }
-        let view = project.window(None, 0).map_err(explain)?;
+        let view = project.focused_window(None).map_err(explain)?;
         let key = Uuid::new_v4().to_string();
         let session = Arc::new(Session {
             key: key.clone(),
@@ -162,6 +162,7 @@ impl Workspace {
             let mut replayed = false;
             let mut selection = req.selection;
             let id = || selection.as_deref().ok_or(Error::Missing);
+            let follow_focus = matches!(req.action, Action::Focus { .. } | Action::Edit { .. });
             let result = match req.action {
                 Action::State | Action::Window => Ok(()),
                 Action::Focus { revision, item } => p.focus(revision, id()?, item.as_deref()),
@@ -209,7 +210,11 @@ impl Workspace {
             if !conflict {
                 result?;
             }
-            let view = p.window(selection.as_deref(), req.offset.into())?;
+            let view = if follow_focus && !replayed && !conflict {
+                p.focused_window(selection.as_deref())?
+            } else {
+                p.window(selection.as_deref(), req.offset.into())?
+            };
             Ok(Reply {
                 session: req.session,
                 view,

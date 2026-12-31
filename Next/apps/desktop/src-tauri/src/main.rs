@@ -46,6 +46,7 @@ fn main() {
             open_project,
             close_project,
             request,
+            files::watch_drop,
             files::choose_inputs,
             files::confirm_import,
             files::cancel_import,

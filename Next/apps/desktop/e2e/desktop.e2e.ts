@@ -30,6 +30,14 @@ test('a late native thumbnail cannot replace a matching card in another session'
 			Object.assign(window, {
 				isTauri: true,
 				__TAURI_INTERNALS__: {
+					transformCallback(callback: (payload: unknown) => void) {
+						window.addEventListener(
+							'mock-drop',
+							() => callback({ message: null, index: 0 }),
+							{ once: true },
+						)
+						return 1
+					},
 					async invoke(cmd: string, args: { session: string; choice: string }) {
 						if (cmd === 'open_project') {
 							const key = ++count === 1 ? 'A' : 'B'
@@ -57,7 +65,10 @@ test('a late native thumbnail cannot replace a matching card in another session'
 							}
 							return new Uint8Array(right).buffer
 						}
-						if (cmd === 'choose_inputs' && args.choice === 'folder') {
+						if (
+							cmd === 'choose_inputs' &&
+							(args.choice === 'folder' || args.choice === 'drop')
+						) {
 							return {
 								session: args.session,
 								token: 'preview',
@@ -91,4 +102,6 @@ test('a late native thumbnail cannot replace a matching card in another session'
 	await expect(page.getByRole('dialog')).toContainText('notes.txt')
 	await page.getByText('Отмена', { exact: true }).click()
 	await expect(page.locator('img.thumb')).toHaveAttribute('src', src!)
+	await page.evaluate(() => window.dispatchEvent(new Event('mock-drop')))
+	await expect(page.getByRole('dialog')).toContainText('Новых карточек — 1')
 })

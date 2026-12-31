@@ -27,4 +27,14 @@ fn hundred_thousand_items_have_a_bounded_wire_window() {
         let size = serde_json::to_vec(&w).unwrap().len();
         assert!(size < 12000, "{size}");
     }
+
+    p.focus(1, "test", Some("card-099991")).unwrap();
+    drop(p);
+    let restored = Project::open(&path, Access::ReadOnly)
+        .unwrap()
+        .focused_window(None)
+        .unwrap();
+    assert_eq!(restored.offset, 99960);
+    assert_eq!(restored.focus.as_deref(), Some("card-099991"));
+    assert_eq!(restored.cards[31].id, "card-099991");
 }

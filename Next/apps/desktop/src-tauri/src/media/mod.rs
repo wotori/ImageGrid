@@ -17,6 +17,7 @@ pub struct Media {
     generation: AtomicU64,
     pending: Mutex<Option<(String, Batch)>>,
     dropped: Mutex<Vec<PathBuf>>,
+    ready: Mutex<Option<tauri::ipc::Channel<()>>>,
     cache: Mutex<VecDeque<Entry>>,
 }
 struct Entry {
@@ -34,10 +35,27 @@ pub struct Preview {
 }
 
 impl Media {
+    // Send only a wake-up, never filesystem paths. Rust retains the chosen
+    // paths and the renderer can ask for a preview in this session only.
+    pub fn watch(&self, ready: tauri::ipc::Channel<()>) -> Result<(), String> {
+        *self.ready.lock().map_err(|_| CLOSED)? = Some(ready);
+        if !self.dropped.lock().map_err(|_| CLOSED)?.is_empty() {
+            self.notify();
+        }
+        Ok(())
+    }
+    fn notify(&self) {
+        if let Ok(ready) = self.ready.lock()
+            && let Some(channel) = ready.as_ref()
+        {
+            let _ = channel.send(());
+        }
+    }
     pub fn dropped(&self, paths: Vec<PathBuf>) {
         if let Ok(mut dropped) = self.dropped.lock() {
             *dropped = paths;
         }
+        self.notify();
     }
     pub fn take_drop(&self) -> Vec<PathBuf> {
         self.dropped
