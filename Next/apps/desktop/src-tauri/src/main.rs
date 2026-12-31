@@ -15,6 +15,7 @@ async fn open_project(
     state: tauri::State<'_, Workspace>,
     create: bool,
     resume: Option<bool>,
+    restore: Option<bool>,
     app: tauri::AppHandle,
 ) -> Result<Option<Reply>, String> {
     let config = app.path().app_config_dir().ok();
@@ -29,8 +30,28 @@ async fn open_project(
         .await
         .map_err(|_| "Открытие прервано.")?;
     }
+    let source = if restore == Some(true) {
+        if create {
+            return Err("Выберите архив истории.".into());
+        }
+        let Some(archive) = rfd::AsyncFileDialog::new()
+            .set_title("Папка с историей проекта")
+            .pick_folder()
+            .await
+        else {
+            return Ok(None);
+        };
+        Some(archive.path().to_owned())
+    } else {
+        None
+    };
     let dialog = rfd::AsyncFileDialog::new();
-    let choice = if create {
+    let choice = if source.is_some() {
+        dialog
+            .set_title("Где создать новую папку восстановленного проекта?")
+            .pick_folder()
+            .await
+    } else if create {
         dialog
             .set_title("Новая папка проекта")
             .set_file_name("Новый проект")
@@ -45,6 +66,11 @@ async fn open_project(
     let Some(dir) = choice else { return Ok(None) };
     let path = dir.path().to_owned();
     tauri::async_runtime::spawn_blocking(move || {
+        let path=if let Some(source)=source {
+            let dest=path.join(format!("ImageGrid Restored {}", &uuid::Uuid::new_v4().simple().to_string()[..10]));
+            imagegrid_storage::project::Project::restore_history(&source,&dest).map_err(|_| "Не удалось восстановить историю. Проверьте целостность архива, версию и место на диске.")?;
+            dest
+        }else{path};
         let reply = ws.open(&path, create)?;
         if let Some(dir) = config {
             let _ = recent::remember(

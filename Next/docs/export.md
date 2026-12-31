@@ -48,3 +48,31 @@ have no place in this copy. Old command receipts retain their original scope.
 Choose a new command ID for a new edit. No network activity occurs on opening.
 Use a trusted destination on a local filesystem supporting hard links and atomic
 directory moves. Avoid replacing or moving a project directory during a copy.
+
+## Archive the history of a visual project
+
+Select the work whose ancestry you want to read and choose **Экспорт… → История проекта**.
+Keep this folder private. It includes every selection, original, note and rejected
+variant. Read `history.txt` from the chosen work back to its references and briefs.
+`history.json` contains drafts, exact requests, ordered references and simulator
+events. The archive also includes the local selection undo and redo stacks.
+External fields are empty in M2. Only the simulator supplies the recorded model
+and zero cost. An unknown seed stays unknown.
+
+```sh
+"$ig" history harbor "$item" harbor-history
+"$ig" restore-history harbor-history harbor-restored
+"$ig" verify harbor-restored
+```
+
+On the home screen use **Восстановить историю…**, choose the archive, then choose
+a parent for a fresh project. The archive itself has no live project database.
+Only a current-schema catalog with matching reports, object hashes, graph and
+selection constraints can be restored. All jobs from either type of private copy
+are historical, even if a slot was still waiting for its receipt. Branch from
+an image to start a new draft. Reconnect any missing originals before archiving.
+
+Use a trusted archive. Its checksums detect damage and provide no sender
+authentication. The app stores no provider credentials and rejects common pasted
+bearer headers and signed-link parameters in text fields. Arbitrary user content,
+including the bytes and metadata of originals, may still be sensitive.

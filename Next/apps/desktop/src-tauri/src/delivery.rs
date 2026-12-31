@@ -53,6 +53,9 @@ pub enum Target {
         presentation: bool,
     },
     Portable,
+    History {
+        item: String,
+    },
 }
 pub fn folder_name(s: &str) -> bool {
     !s.trim().is_empty()
@@ -115,6 +118,7 @@ impl Job {
                     presentation,
                 } => p.deliver(&selection, "final", dest, format, presentation, &guard),
                 Target::Portable => p.portable_checked(dest, &guard),
+                Target::History { item } => p.history_checked(dest, &item, &guard),
             }
             .map(|_| ())
         })

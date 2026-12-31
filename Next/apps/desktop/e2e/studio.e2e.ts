@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { execFileSync, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const scenario = JSON.parse(readFileSync('../../tests/scenarios/S2.json', 'utf8'))
@@ -190,6 +190,68 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 		)
 		const final = ig('show', project, selection).ribbons.final
 		expect(final).toEqual([items[20].id])
+		const deliver = async (history: boolean) => {
+			await click('Экспорт…')
+			if (history) await click('История проекта')
+			else await page.locator('dialog select').selectOption('png')
+			await click('Выбрать место…')
+			await expect(page.getByText(/^Готово · ImageGrid/)).toBeVisible()
+			await click('Закрыть')
+		}
+		await deliver(false)
+		await deliver(true)
+		const publicDir = join(tmp, 'ImageGrid Final')
+		const manifest = JSON.parse(readFileSync(join(publicDir, 'manifest.json'), 'utf8'))
+		expect(manifest.items).toHaveLength(1)
+		expect(manifest.items[0].id).toBe(final[0])
+		expect(Object.keys(manifest.items[0]).sort()).toEqual(['file', 'id', 'position', 'sha256'])
+		expect(readdirSync(publicDir).sort()).toEqual([manifest.items[0].file, 'manifest.json'])
+		const archive = join(tmp, 'ImageGrid History')
+		const data = JSON.parse(readFileSync(join(archive, 'history.json'), 'utf8'))
+		expect(data.simulated).toBe(true)
+		expect(data.studio.briefs).toHaveLength(2)
+		expect(data.runs).toHaveLength(3)
+		expect(data.focus).toBe(final[0])
+		for (const [i, r] of data.runs.entries()) {
+			const spec = scenario.runs[i]
+			expect(r.historical).toBe(true)
+			expect(r.snapshot.request.prompt).toBe(spec.prompt)
+			expect(r.snapshot.request.params).toMatchObject(spec.parameters)
+			expect(
+				r.snapshot.draft.refs.map((ref: any) => ({
+					role: ref.role,
+					item: items.find((x: any) => x.id === ref.item).title.replace('.png', ''),
+				})),
+			).toEqual(spec.refs)
+		}
+		const text = readFileSync(join(archive, 'history.txt'), 'utf8')
+		for (const s of ['Симуляция', 'A2', 'B3', '07.png', 'B1', 'B2', 'Тёплый круг солнца'])
+			expect(text).toContain(s)
+		await click('← К проектам')
+		await native.close()
+		native = start(bridge, project)
+		await page.goto('/')
+		await click('Восстановить историю…')
+		await expect(page.locator('.card[aria-pressed=true]')).toContainText('C1')
+		await click('Визуальный проект')
+		await click('История')
+		await expect(button('Источник · A2 · палитра')).toBeVisible()
+		await expect(button('Источник · B3 · композиция')).toBeVisible()
+		await click('← Вернуться к лентам')
+		await label('Серия').selectOption({ label: 'Серия A' })
+		await expect(page.getByText('Серия A · B1 · архив')).toBeVisible()
+		const restored = join(tmp, 'restored')
+		expect(ig('items', restored).items).toEqual(items)
+		expect(ig('show', restored, selection).ribbons.final).toEqual(final)
+		expect(ig('verify', restored).unreferenced).toEqual([])
+		const again = ig('history', restored, final[0], join(tmp, 'again'))
+		expect(again.objects).toEqual(
+			JSON.parse(readFileSync(join(archive, 'manifest.json'), 'utf8')).objects,
+		)
+		const recovered = JSON.parse(readFileSync(join(tmp, 'again', 'history.json'), 'utf8'))
+		expect(recovered.runs).toEqual(data.runs)
+		expect(recovered.events).toEqual(data.events)
+		expect(recovered.studio.briefs).toEqual(data.studio.briefs)
 		expect(calls.filter((c) => c === 'launch')).toHaveLength(3)
 		expect(outside).toEqual([])
 		expect(ig('verify', project).unreferenced).toEqual([])

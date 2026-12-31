@@ -30,6 +30,8 @@ Usage: imagegrid-next [--help | --version | demo [ID] | review [actions...] | pr
   undo DIR SELECTION               Reverse the last edit in that selection
   redo DIR SELECTION               Reapply the last undone edit
   export DIR SELECTION RIBBON DEST [--originals | --list] [--presentation]  Deliver the selected items
+  history DIR ITEM DEST            Seal a private archive with a readable lineage
+  restore-history ARCHIVE DEST     Verify and restore into a fresh instance
   portable DIR DEST                Copy the private project into a new instance
   verify DIR                       Check originals and report unfinished files
 

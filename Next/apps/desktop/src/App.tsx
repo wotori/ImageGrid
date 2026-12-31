@@ -13,11 +13,11 @@ export function App({ api = client, native = desktop }: { api?: Client; native?:
 		if (desktop && !view)
 			void invoke<string | null>('recent_project').then(setRecent, () => setRecent(null))
 	}, [view])
-	async function open(example?: Example, create = false, resume = false) {
+	async function open(example?: Example, create = false, resume = false, restore = false) {
 		setBusy(true)
 		setError('')
 		try {
-			setView(await api.open(example, create, resume))
+			setView(await api.open(example, create, resume, restore))
 		} catch (e) {
 			setError(typeof e === 'string' ? e : 'Не удалось открыть проект. Попробуйте ещё раз.')
 		} finally {
@@ -66,6 +66,9 @@ export function App({ api = client, native = desktop }: { api?: Client; native?:
 						{native && (
 							<div className="actions">
 								<button onClick={() => open()}>Открыть проект…</button>
+								<button onClick={() => open(undefined, false, false, true)}>
+									Восстановить историю…
+								</button>
 								<button className="primary" onClick={() => open(undefined, true)}>
 									+ Новый проект
 								</button>

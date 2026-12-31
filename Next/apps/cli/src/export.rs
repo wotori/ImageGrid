@@ -6,10 +6,20 @@ use std::{ffi::OsString, path::Path};
 pub fn run(args: &[OsString]) -> Result<Value, Error> {
     let invalid = || {
         Error::InvalidInput(
-            "Expected export DIR SELECTION RIBBON DEST [--originals | --list] [--presentation] or portable DIR DEST".into(),
+            "Expected export DIR SELECTION RIBBON DEST [--originals | --list] [--presentation] or portable DIR DEST or history DIR ITEM DEST or restore-history ARCHIVE DEST".into(),
         )
     };
     match args {
+        [op, dir, item, dest] if op == "history" => {
+            Project::open(Path::new(dir), Access::ReadOnly)?.history_checked(
+                Path::new(dest),
+                item.to_str().ok_or_else(invalid)?,
+                &Guard::default(),
+            )
+        }
+        [op, dir, dest] if op == "restore-history" => {
+            Project::restore_history(Path::new(dir), Path::new(dest))
+        }
         [op, dir, dest] if op == "portable" => {
             Project::open(Path::new(dir), Access::ReadOnly)?.portable(Path::new(dest))
         }

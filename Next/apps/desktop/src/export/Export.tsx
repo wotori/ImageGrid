@@ -4,7 +4,7 @@ import type { View } from '../bridge/client'
 import { Dialog } from '../Dialog'
 
 type Preview = { count: number; missing: number; photos: number }
-type Mode = 'list' | 'png' | 'originals' | 'portable'
+type Mode = 'list' | 'png' | 'originals' | 'portable' | 'history'
 export function Export({ view, disabled }: { view: View; disabled: boolean }) {
 	const [open, setOpen] = useState(false)
 	const [mode, setMode] = useState<Mode>('list')
@@ -16,7 +16,7 @@ export function Export({ view, disabled }: { view: View; disabled: boolean }) {
 	const [complete, setComplete] = useState(false)
 	const token = useRef('')
 	const { session, revision, selection } = view
-	const portable = mode === 'portable'
+	const portable = mode === 'portable' || mode === 'history'
 	const active = view.selections.find((s) => s.id === selection)
 	useEffect(
 		() => () => {
@@ -49,9 +49,9 @@ export function Export({ view, disabled }: { view: View; disabled: boolean }) {
 			}
 		}
 	}
-	function check(copy: boolean) {
-		setName(copy ? 'ImageGrid Backup' : 'ImageGrid Final')
-		setMode(copy ? 'portable' : 'list')
+	function check(copy: boolean, history = false) {
+		setName(history ? 'ImageGrid History' : copy ? 'ImageGrid Backup' : 'ImageGrid Final')
+		setMode(history ? 'history' : copy ? 'portable' : 'list')
 		setPresentation(false)
 		setPreview(undefined)
 		setComplete(false)
@@ -76,9 +76,12 @@ export function Export({ view, disabled }: { view: View; disabled: boolean }) {
 		}
 	}
 	function save() {
-		const target = portable
-			? { kind: 'portable' }
-			: { kind: 'final', selection, format: mode, presentation }
+		const target =
+			mode === 'history'
+				? { kind: 'history', item: view.focus }
+				: portable
+					? { kind: 'portable' }
+					: { kind: 'final', selection, format: mode, presentation }
 		void run<boolean>('export_project', { target, name: name.trim() }, (done) => {
 			if (done) setComplete(true)
 			else setError('Папка не выбрана. Экспорт отменён.')
@@ -113,14 +116,23 @@ export function Export({ view, disabled }: { view: View; disabled: boolean }) {
 								</button>
 								<button
 									disabled={!!busy}
-									aria-pressed={portable}
+									aria-pressed={mode === 'portable'}
 									onClick={() => check(true)}
 								>
 									Копия проекта
 								</button>
+								<button
+									disabled={!!busy || !view.focus}
+									aria-pressed={mode === 'history'}
+									onClick={() => check(true, true)}
+								>
+									История проекта
+								</button>
 							</div>
 							<p>
-								{portable ? (
+								{mode === 'history' ? (
+									'Личный архив со всеми оригиналами, промптами и заметками. История начинается с выбранной работы. Восстановление с главного экрана в новую папку. Серии останутся доступны только для просмотра.'
+								) : portable ? (
 									'Все отборы, история, заметки и оригиналы. Только для личного хранения.'
 								) : (
 									<>

@@ -1,6 +1,9 @@
 //! Offline Playwright fixture. A single disposable project per process.
 //! The production WebView has no stdin bridge or configurable project root.
-use imagegrid_desktop::session::Workspace;
+use imagegrid_desktop::{
+    delivery::{Job, folder_name},
+    session::Workspace,
+};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 
@@ -15,7 +18,37 @@ fn main() -> Result<(), String> {
         let session = args["session"].as_str().unwrap_or_default();
         let call = || -> Result<Value, String> {
             match v["cmd"].as_str().unwrap() {
+                "open_project" if args["restore"] == true => {
+                    let parent = path.parent().unwrap();
+                    let dest = parent.join("restored");
+                    imagegrid_storage::project::Project::restore_history(
+                        &parent.join("ImageGrid History"),
+                        &dest,
+                    )
+                    .map_err(|e| format!("{e:?}"))?;
+                    Ok(json!(ws.open(&dest, false)?))
+                }
                 "open_project" => Ok(json!(ws.open(path, false)?)),
+                "export_preview" | "export_project" => {
+                    let job = Job::begin(
+                        ws.get(session)?,
+                        args["token"].as_str().unwrap().into(),
+                        args["revision"].as_u64().unwrap(),
+                    )?;
+                    if v["cmd"] == "export_preview" {
+                        return Ok(json!(job.preview(args["selection"].as_str())?));
+                    }
+                    let name = args["name"].as_str().unwrap();
+                    if !folder_name(name) {
+                        return Err("Invalid name".into());
+                    }
+                    job.write(
+                        &path.parent().unwrap().join(name),
+                        serde_json::from_value(args["target"].clone())
+                            .map_err(|e| e.to_string())?,
+                    )?;
+                    Ok(json!(true))
+                }
                 "close_project" => {
                     ws.close(session);
                     Ok(Value::Null)

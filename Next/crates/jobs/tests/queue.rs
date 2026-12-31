@@ -40,18 +40,29 @@ fn one_claim_and_no_revival() {
     assert!(!p.transition(&id, 4, Event::Running).unwrap());
     let copy = temp.path().join("copy");
     p.portable(&copy).unwrap();
-    for _ in 0..2 {
-        let mut restored = Project::open(&copy, Access::ReadWrite).unwrap();
-        let r = restored.run(&id).unwrap();
-        assert!(r.historical);
-        assert_eq!(
-            r.slots.iter().map(|s| s.state.as_str()).collect::<Vec<_>>(),
-            ["sending", "unknown", "failed", "ready"]
-        );
-        let mut agent = MockProvider::default();
-        for n in 1..=4 {
-            assert!(process(&mut restored, &mut agent, &id, n).is_err())
+    let archive = temp.path().join("archive");
+    p.history_checked(
+        &archive,
+        &p.items().unwrap().last().unwrap().id,
+        &Default::default(),
+    )
+    .unwrap();
+    let history = temp.path().join("restored");
+    Project::restore_history(&archive, &history).unwrap();
+    for copy in [copy, history] {
+        for _ in 0..2 {
+            let mut restored = Project::open(&copy, Access::ReadWrite).unwrap();
+            let r = restored.run(&id).unwrap();
+            assert!(r.historical);
+            assert_eq!(
+                r.slots.iter().map(|s| s.state.as_str()).collect::<Vec<_>>(),
+                ["sending", "unknown", "failed", "ready"]
+            );
+            let mut agent = MockProvider::default();
+            for n in 1..=4 {
+                assert!(process(&mut restored, &mut agent, &id, n).is_err())
+            }
+            assert!(agent.calls.is_empty());
         }
-        assert!(agent.calls.is_empty());
     }
 }

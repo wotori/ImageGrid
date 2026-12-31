@@ -113,3 +113,9 @@ On a failed import no new cards are committed. A verified file can remain in sta
 or in the unreferenced inventory. Preserve these files while investigating.
 
 See [delivery and private copies](export.md) for the export and portable commands.
+
+## Visual project history
+
+`history DIR ITEM DEST` writes a private, read-only snapshot and a readable
+account of the selected item's ancestry. `restore-history ARCHIVE DEST` checks
+the snapshot and creates a project at an unused path. See [exports](export.md).

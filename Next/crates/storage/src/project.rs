@@ -184,7 +184,7 @@ pub(crate) fn advance(db: &Connection) -> Result<u64, Error> {
     Ok(metadata(db)?.revision)
 }
 
-fn verify(db: &Connection) -> Result<(), Error> {
+pub(crate) fn verify(db: &Connection) -> Result<(), Error> {
     let integrity: String = db.query_row("PRAGMA integrity_check(1)", [], |r| r.get(0))?;
     if integrity != "ok" || db.prepare("PRAGMA foreign_key_check")?.exists([])? {
         return Err(Error::InvalidProject);

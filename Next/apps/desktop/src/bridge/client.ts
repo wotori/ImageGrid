@@ -51,7 +51,12 @@ export type Action =
 	| { op: 'create_selection'; revision: number; id: string; name: string }
 	| { op: 'rename_selection'; revision: number; name: string }
 export interface Client {
-	open(example?: Example, create?: boolean, resume?: boolean): Promise<View | null>
+	open(
+		example?: Example,
+		create?: boolean,
+		resume?: boolean,
+		restore?: boolean,
+	): Promise<View | null>
 	request(view: View, action: Action, selection?: string | null, offset?: number): Promise<View>
 	close(view: View): Promise<void>
 }
@@ -231,10 +236,10 @@ function demoRequest(view: View, action: Action, selection: string | null): View
 }
 
 export const client: Client = {
-	async open(example, create = false, resume = false) {
+	async open(example, create = false, resume = false, restore = false) {
 		return example
 			? exampleView(example)
-			: invoke<View | null>('open_project', { create, resume })
+			: invoke<View | null>('open_project', { create, resume, restore })
 	},
 	async request(view, action, selection = view.selection, offset = view.offset) {
 		if (view.example) return demoRequest(view, action, selection)

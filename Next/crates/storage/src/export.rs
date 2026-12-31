@@ -37,7 +37,7 @@ fn publish(_src: &Path, _dest: &Path) -> Result<(), Error> {
     ))
 }
 
-fn write_verified(path: &Path, data: &[u8]) -> Result<String, Error> {
+pub(crate) fn write_verified(path: &Path, data: &[u8]) -> Result<String, Error> {
     let mut file = File::create_new(path)?;
     file.write_all(data)?;
     file.sync_all()?;
@@ -127,6 +127,7 @@ fn stage(
     let payload = temp.path().join("payload");
     let manifest = build(&payload)?;
     let data = serde_json::to_vec_pretty(&manifest).map_err(|_| Error::InvalidProject)?;
+    crate::archive::check_text(&data)?;
     write_verified(&payload.join("manifest.json"), &data)?;
     #[cfg(unix)]
     File::open(&payload)?.sync_all()?;
@@ -286,9 +287,26 @@ impl Project {
         self.portable_checked(dest, &Guard::default())
     }
     pub fn portable_checked(&self, dest: &Path, guard: &Guard<'_>) -> Result<Value, Error> {
+        self.private_copy(dest, guard, None)
+    }
+    pub fn history_checked(
+        &self,
+        dest: &Path,
+        focus: &str,
+        guard: &Guard<'_>,
+    ) -> Result<Value, Error> {
+        self.private_copy(dest, guard, Some(focus))
+    }
+    fn private_copy(
+        &self,
+        dest: &Path,
+        guard: &Guard<'_>,
+        focus: Option<&str>,
+    ) -> Result<Value, Error> {
         let tx = self.db.unchecked_transaction()?;
         let meta = metadata(&tx)?;
         guard.start(meta.revision)?;
+        crate::archive::check_text(meta.title.as_bytes())?;
         if meta.schema != SCHEMA {
             return Err(Error::UnsupportedSchema(meta.schema));
         }
@@ -366,6 +384,9 @@ impl Project {
                 restored.snapshot(&sel.id)?;
             }
             let database = blobs::copy(File::open(folder.join(DATABASE))?, io::sink())?;
+            if let Some(item) = focus {
+                return crate::archive::seal(restored, folder, item, files, database);
+            }
             Ok(
                 json!({"kind":"portable","schema":meta.schema,"revision":meta.revision,
                 "origin":meta.id,"id":id,"database":DATABASE,"sha256":database.digest,"objects":files}),
@@ -393,6 +414,13 @@ fn copy_rows(
         let fields = (0..count)
             .map(|i| row.get::<_, Field>(i))
             .collect::<Result<Vec<_>, _>>()?;
+        for value in &fields {
+            match value {
+                Field::Text(t) => crate::archive::check_text(t.as_bytes())?,
+                Field::Blob(raw) => crate::archive::check_text(raw)?,
+                _ => {}
+            }
+        }
         insert.execute(params_from_iter(fields))?;
     }
     Ok(())
