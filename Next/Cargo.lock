@@ -303,6 +303,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "imagegrid-providers"
+version = "0.1.0"
+dependencies = [
+ "imagegrid-media",
+ "serde",
+]
+
+[[package]]
 name = "imagegrid-storage"
 version = "0.1.0"
 dependencies = [
