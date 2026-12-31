@@ -106,6 +106,31 @@ impl Project {
         Ok(rev)
     }
 
+    pub fn rename_selection(&mut self, expected: u64, id: &str, name: &str) -> Result<u64, Error> {
+        if name.trim().is_empty() {
+            return Err(Error::InvalidInput("A name is required".into()));
+        }
+        let tx = self.write_tx()?;
+        check_revision(&tx, expected)?;
+        let old: String = tx
+            .query_row("SELECT name FROM selections WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .ok_or(Error::Missing)?;
+        let rev = if old != name {
+            tx.execute(
+                "UPDATE selections SET name=?2 WHERE id=?1",
+                params![id, name],
+            )?;
+            advance(&tx)?
+        } else {
+            expected
+        };
+        tx.commit()?;
+        Ok(rev)
+    }
+
     /// View changes are durable but are not content edits or undo steps.
     pub fn focus(&mut self, expected: u64, id: &str, item: Option<&str>) -> Result<(), Error> {
         let tx = self.write_tx()?;

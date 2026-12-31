@@ -104,3 +104,37 @@ fn rejects_extra_fields_and_arbitrary_paths() {
         .is_err()
     );
 }
+
+#[test]
+fn active_selection_name_and_focus_survive_reopening() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("new");
+    init(&path);
+    let ws = Workspace::default();
+    let key = ws.open(&path, false).unwrap().session;
+    let created = send(
+        &ws,
+        &key,
+        json!({"op":"create_selection","revision":2,"id":"b","name":"Beta"}),
+    )
+    .unwrap();
+    assert_eq!(created.view.selection.as_deref(), Some("b"));
+    let update = |action| {
+        ws.request(
+            serde_json::from_value(
+                json!({"session":key,"offset":0,"selection":"b","action":action}),
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    update(json!({"op":"focus","revision":3,"item":"06"}));
+    update(json!({"op":"rename_selection","revision":3,"name":"Screen"}));
+    update(movement("take", 4, "final"));
+    ws.close(&key);
+    let v = ws.open(&path, false).unwrap().view;
+    assert_eq!(v.selection.as_deref(), Some("b"));
+    assert_eq!(v.focus.as_deref(), Some("06"));
+    assert_eq!(v.cards[5].ribbon, "final");
+    assert!(v.selections.iter().any(|s| s.name == "Screen"));
+}

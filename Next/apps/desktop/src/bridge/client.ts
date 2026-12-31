@@ -33,9 +33,10 @@ export type Action =
 	| { op: 'state' | 'window' }
 	| { op: 'focus'; revision: number; item: string | null }
 	| { op: 'edit'; revision: number; id: string; edit: Edit }
-	| { op: 'create_selection'; revision: number }
+	| { op: 'create_selection'; revision: number; id: string; name: string }
+	| { op: 'rename_selection'; revision: number; name: string }
 export interface Client {
-	open(example?: Example, create?: boolean): Promise<View | null>
+	open(example?: Example, create?: boolean, resume?: boolean): Promise<View | null>
 	request(view: View, action: Action, selection?: string | null, offset?: number): Promise<View>
 	close(view: View): Promise<void>
 }
@@ -104,8 +105,9 @@ function exampleView(kind: Example): View {
 
 function demoRequest(view: View, action: Action, selection: string | null): View {
 	const demo = demos.get(view.session)
-	const track = demo?.tracks.get(selection ?? '')
-	if (!demo || !track) throw new Error('closed')
+	const initial = demo?.tracks.get(selection ?? '')
+	if (!demo || !initial) throw new Error('closed')
+	let track: Track = initial
 	const result = (conflict = false, replayed = false, changed: string[] = []): View => ({
 		...view,
 		selection,
@@ -122,6 +124,30 @@ function demoRequest(view: View, action: Action, selection: string | null): View
 		return result(false, true)
 	}
 	if ('revision' in action && action.revision !== demo.revision) return result(true)
+	if (action.op === 'create_selection') {
+		selection = action.id
+		track = {
+			cards: track.cards.map((c) => ({ ...c, ribbon: 'material' })),
+			focus: '01',
+			undo: [],
+			redo: [],
+		}
+		demo.tracks.set(selection, track)
+		demo.revision++
+		return {
+			...result(),
+			selections: [...view.selections, { id: selection, name: action.name }],
+		}
+	}
+	if (action.op === 'rename_selection') {
+		demo.revision++
+		return {
+			...result(),
+			selections: view.selections.map((s) =>
+				s.id === selection ? { ...s, name: action.name } : s,
+			),
+		}
+	}
 	if (action.op === 'focus' && action.item) track.focus = action.item
 	if (action.op !== 'edit') return result()
 	const edit = action.edit
@@ -151,8 +177,10 @@ function demoRequest(view: View, action: Action, selection: string | null): View
 }
 
 export const client: Client = {
-	async open(example, create = false) {
-		return example ? exampleView(example) : invoke<View | null>('open_project', { create })
+	async open(example, create = false, resume = false) {
+		return example
+			? exampleView(example)
+			: invoke<View | null>('open_project', { create, resume })
 	},
 	async request(view, action, selection = view.selection, offset = view.offset) {
 		if (view.example) return demoRequest(view, action, selection)

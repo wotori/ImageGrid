@@ -5,6 +5,7 @@
   ],
   "permissions": [
     "allow-open-project",
+    "allow-recent-project",
     "allow-close-project",
     "allow-request",
     "allow-watch-drop",

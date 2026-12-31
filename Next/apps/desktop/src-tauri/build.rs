@@ -1,6 +1,7 @@
 fn main() {
     let app = tauri_build::AppManifest::new().commands(&[
         "open_project",
+        "recent_project",
         "close_project",
         "request",
         "watch_drop",

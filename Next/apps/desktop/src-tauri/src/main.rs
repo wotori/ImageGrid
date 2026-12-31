@@ -2,12 +2,32 @@
 use imagegrid_desktop::session::{Reply, Request, Workspace};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 mod files;
+mod recent;
+
+#[tauri::command]
+fn recent_project(app: tauri::AppHandle) -> Option<String> {
+    recent::title(&app.path().app_config_dir().ok()?)
+}
 
 #[tauri::command]
 async fn open_project(
     state: tauri::State<'_, Workspace>,
     create: bool,
+    resume: Option<bool>,
+    app: tauri::AppHandle,
 ) -> Result<Option<Reply>, String> {
+    let config = app.path().app_config_dir().ok();
+    let ws = state.inner().clone();
+    if resume == Some(true) {
+        return tauri::async_runtime::spawn_blocking(move || {
+            let path = config
+                .and_then(|d| recent::resolve(&d))
+                .ok_or("Проект недоступен. Выберите папку заново.")?;
+            ws.open(&path, false).map(Some)
+        })
+        .await
+        .map_err(|_| "Открытие прервано.")?;
+    }
     let dialog = rfd::AsyncFileDialog::new();
     let choice = if create {
         dialog
@@ -23,10 +43,20 @@ async fn open_project(
     };
     let Some(dir) = choice else { return Ok(None) };
     let path = dir.path().to_owned();
-    let ws = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || ws.open(&path, create).map(Some))
-        .await
-        .map_err(|_| "Открытие прервано.")?
+    tauri::async_runtime::spawn_blocking(move || {
+        let reply = ws.open(&path, create)?;
+        if let Some(dir) = config {
+            let _ = recent::remember(
+                &dir,
+                &path,
+                reply.view.project.clone(),
+                reply.view.title.clone(),
+            );
+        }
+        Ok(Some(reply))
+    })
+    .await
+    .map_err(|_| "Открытие прервано.")?
 }
 #[tauri::command]
 fn close_project(state: tauri::State<'_, Workspace>, session: String) {
@@ -44,6 +74,7 @@ fn main() {
         .manage(Workspace::default())
         .invoke_handler(tauri::generate_handler![
             open_project,
+            recent_project,
             close_project,
             request,
             files::watch_drop,

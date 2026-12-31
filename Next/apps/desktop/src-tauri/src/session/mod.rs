@@ -39,6 +39,12 @@ pub enum Action {
     Window,
     CreateSelection {
         revision: u64,
+        id: Option<String>,
+        name: Option<String>,
+    },
+    RenameSelection {
+        revision: u64,
+        name: String,
     },
     Focus {
         revision: u64,
@@ -169,10 +175,19 @@ impl Workspace {
             let result = match req.action {
                 Action::State | Action::Window => Ok(()),
                 Action::Focus { revision, item } => p.focus(revision, id()?, item.as_deref()),
-                Action::CreateSelection { revision } => {
-                    let result = p.create_selection(revision, "main", "Основной");
+                Action::RenameSelection { revision, name } => {
+                    p.rename_selection(revision, id()?, name.trim()).map(|_| ())
+                }
+                Action::CreateSelection { revision, id, name } => {
+                    let key = id.unwrap_or_else(|| "main".into());
+                    SelectionId::new(&key)?;
+                    let result = p.create_selection(
+                        revision,
+                        &key,
+                        name.as_deref().unwrap_or("Основной").trim(),
+                    );
                     if result.is_ok() {
-                        selection = Some("main".into());
+                        selection = Some(key);
                     }
                     result.map(|_| ())
                 }

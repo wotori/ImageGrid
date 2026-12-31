@@ -22,7 +22,6 @@ imagegrid-core = {path = "../../../crates/core", features = ["serde"] }
 imagegrid-storage = {path = "../../../crates/storage"}
 imagegrid-media = {path = "../../../crates/media"}
 
-[dev-dependencies]
 tempfile = "3"
 
 [features]

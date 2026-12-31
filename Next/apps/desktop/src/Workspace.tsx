@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Selections } from './selections/Selections'
 import { Inputs } from './import/Inputs'
 
 import { invoke } from '@tauri-apps/api/core'
@@ -34,13 +35,24 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 			setPending(false)
 		}
 	}
+	const [isolated, setIsolated] = useState(false)
+	const [failed, setFailed] = useState<[Action, string | null, number] | null>(null)
+	const busy = useRef(false)
 	const ticket = useRef(0)
 	async function send(action: Action, selection = view.selection, offset = view.offset) {
+		if (busy.current) return
+		busy.current = true
+		setFailed(null)
+		setMessage('')
 		const seq = ++ticket.current
 		setPending(true)
 		try {
 			const reply = await api.request(view, action, selection, offset)
 			if (seq !== ticket.current || !accepts(view, reply)) return
+			if (reply.selection !== view.selection) {
+				setOrigin(null)
+				setIsolated(false)
+			}
 			setView(reply)
 			setMessage(
 				reply.conflict
@@ -48,9 +60,11 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 					: '',
 			)
 		} catch (e) {
+			if (seq === ticket.current) setFailed([action, selection, offset])
 			if (seq === ticket.current)
 				setMessage(typeof e === 'string' ? e : 'Действие не выполнено. Обновите отбор.')
 		} finally {
+			busy.current = false
 			if (seq === ticket.current) setPending(false)
 		}
 	}
@@ -73,9 +87,29 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 		setOrigin(null)
 	}
 	useKeys((event) => {
-		if (pending || !lane || !view.selection || event.metaKey || event.ctrlKey || event.shiftKey)
-			return false
+		if (!view.selection) return false
 		const code = event.code || event.key
+		const mod = event.metaKey || event.ctrlKey
+		const undo = mod
+			? code === 'KeyZ' || code === 'KeyY'
+			: code === 'KeyU' || /^[uUуУ]$/.test(code)
+		const step =
+			event.shiftKey && !mod ? (code === 'ArrowUp' ? 1 : code === 'ArrowDown' ? -1 : 0) : 0
+		if (undo || step || code === 'F2') {
+			if (pending || event.repeat) return true
+			if (undo) void edit({ op: event.shiftKey || code === 'KeyY' ? 'redo' : 'undo' })
+			else if (step && selected) {
+				const target = ribbons[ribbons.findIndex((r) => r === selected.ribbon) + step]
+				if (target) void edit({ op: 'move', item: selected.id, target })
+			} else if (code === 'F2' && selected) setIsolated(!isolated)
+			return true
+		}
+		if (pending || mod || event.shiftKey) return false
+		if (code === 'Escape' && isolated) {
+			setIsolated(false)
+			return true
+		}
+		if (!lane) return false
 		if (code === 'Escape' && origin) {
 			back()
 			return true
@@ -103,40 +137,21 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 		<main className="workspace">
 			<div className="title">
 				<h1>{view.title}</h1>
-				<div className="actions">
-					{view.selections.map((s) => (
-						<button
-							key={s.id}
-							aria-pressed={view.selection === s.id}
-							disabled={pending}
-							onClick={() => {
-								setOrigin(null)
-								void focus(null, s.id)
-							}}
-						>
-							{s.name}
-						</button>
-					))}
-					{!view.selection && (
-						<button
-							className="primary"
-							disabled={pending}
-							onClick={() =>
-								send({ op: 'create_selection', revision: view.revision })
-							}
-						>
-							Создать отбор
-						</button>
-					)}
-				</div>
+				<Selections view={view} send={send} pending={pending} />
 			</div>
 			{!view.example && (
 				<Inputs key={view.session} view={view} refresh={() => send({ op: 'state' })} />
 			)}
 			<div className="toolbar">
 				<span>
-					{view.example ? 'Пример' : pending ? 'Сохранение…' : 'На диске'} · {view.count}{' '}
-					карточек
+					{pending
+						? 'Сохранение…'
+						: failed
+							? 'Ошибка записи'
+							: view.example
+								? 'Пример'
+								: 'На диске'}{' '}
+					· {view.count} карточек
 				</span>
 				<label className="zoom">
 					Масштаб{' '}
@@ -148,6 +163,11 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 						onChange={(e) => setZoom(Number(e.target.value))}
 					/>
 				</label>
+				{selected && (
+					<button aria-pressed={isolated} onClick={() => setIsolated(!isolated)}>
+						{isolated ? 'Все ленты · Esc' : 'Одна лента · F2'}
+					</button>
+				)}
 				<button onClick={() => send({ op: 'state' })} disabled={pending}>
 					Обновить
 				</button>
@@ -162,7 +182,12 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 					</>
 				)}
 			</div>
-			{message && <div role="alert">{message}</div>}
+			{message && (
+				<div role="alert">
+					{message}{' '}
+					{failed && <button onClick={() => send(...failed)}>Повторить действие</button>}
+				</div>
+			)}
 			{view.selection && view.count > 0 && (
 				<Context
 					board={board}
@@ -174,10 +199,11 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 			{view.count ? (
 				[...board.lanes]
 					.reverse()
-					.map((row, i) => (
+					.filter((row) => !isolated || !selected || row.ribbon === selected.ribbon)
+					.map((row) => (
 						<Ribbon
 							key={row.ribbon}
-							name={names[2 - i]}
+							name={names[ribbons.findIndex((r) => r === row.ribbon)]}
 							view={view}
 							cards={cards}
 							lane={row}

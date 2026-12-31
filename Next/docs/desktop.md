@@ -40,6 +40,17 @@ Use Left and Right within the current ribbon. Home and End reach its first and
 last cards. The buttons marked with source neighbors and the physical bracket
 keys step through original sequence order. Escape returns to the starting card.
 
+Use **+ Отбор** and **Переименовать** to manage independent selections. Shift
+with Up or Down changes ribbons. F2 isolates the current ribbon and Escape
+restores the board. Use the physical U key to undo and Shift with U to redo.
+The standard Command or Control shortcuts with Z and Shift+Z also work.
+Typing in fields and holding a move shortcut never generate extra edits.
+Retry a failed edit with **Повторить действие** to reuse its command ID.
+
+The native picker remembers the last project path, ID and title in the user's
+local app configuration (recent.json). **Продолжить** checks its identity before
+opening it. Focus and active selection live inside each project.
+
 Each opening has a fresh native session. No web request accepts a local path.
 Rust rejects closed sessions and returns a fresh window on revision conflict. The
 client checks session, project, revision and request order before replacing a view.
@@ -67,7 +78,7 @@ cache capped at 60 entries and 16 MiB. To repair a missing local original, selec
 card and click **Связать файл…**. Choose a byte-identical file. The original source
 directory is unnecessary after import. A corrupted existing file is never overwritten.
 
-Run `npm run e2e` with Google Chrome installed. The two Playwright flows exercise the
+Run `npm run e2e` with Google Chrome installed. The Playwright flows exercise the
 browser examples and a simulated delayed native reply. Run `cargo test --locked` in
 `src-tauri` for the native adapter, project switching, preview and recovery tests.
 On macOS build a local application bundle without publishing it using

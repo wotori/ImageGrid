@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { invoke } from '@tauri-apps/api/core'
+import { useEffect, useState } from 'react'
 import { client, desktop, examples, type Client, type Example, type View } from './bridge/client'
 import { Workspace } from './Workspace'
 import { Artwork } from './Artwork'
@@ -7,11 +8,16 @@ export function App({ api = client, native = desktop }: { api?: Client; native?:
 	const [view, setView] = useState<View | null>(null)
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
-	async function open(example?: Example, create = false) {
+	const [recent, setRecent] = useState<string | null>(null)
+	useEffect(() => {
+		if (desktop && !view)
+			void invoke<string | null>('recent_project').then(setRecent, () => setRecent(null))
+	}, [view])
+	async function open(example?: Example, create = false, resume = false) {
 		setBusy(true)
 		setError('')
 		try {
-			setView(await api.open(example, create))
+			setView(await api.open(example, create, resume))
 		} catch (e) {
 			setError(typeof e === 'string' ? e : 'Не удалось открыть проект. Попробуйте ещё раз.')
 		} finally {
@@ -66,6 +72,11 @@ export function App({ api = client, native = desktop }: { api?: Client; native?:
 							</div>
 						)}
 					</div>
+					{recent && (
+						<button onClick={() => open(undefined, false, true)}>
+							Продолжить · {recent}
+						</button>
+					)}
 					<h2>Примеры</h2>
 					<div className="examples">
 						{(['interview', 'posters'] as const).map((kind) => (

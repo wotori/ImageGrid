@@ -486,3 +486,45 @@ html {
 footer {
 	z-index: 2;
 }
+
+dialog {
+	color: inherit;
+	background: #212226;
+	border: 1px solid var(--line);
+	border-radius: 16px;
+	padding: 24px;
+	width: min(440px, 92vw);
+	box-shadow: 0 12px 60px #0005;
+}
+dialog::backdrop {
+	background: #090a0d99;
+}
+dialog h2 {
+	margin: 0 0 16px;
+}
+dialog label {
+	display: block;
+	margin: 12px 0;
+}
+dialog input:not([type='checkbox'], [type='radio']),
+dialog textarea,
+dialog select,
+.filter input {
+	background: #16171a;
+	color: inherit;
+	font: inherit;
+	border: 1px solid #67696f;
+	border-radius: 6px;
+	padding: 9px;
+	width: 100%;
+	margin-top: 5px;
+}
+dialog .actions {
+	margin-top: 20px;
+	justify-content: flex-end;
+}
+.workspace .actions button,
+.workspace h1 {
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
