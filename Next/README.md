@@ -7,6 +7,22 @@ A rejected poster can still be the source of the final palette.
 The [roadmap](TODO.md) tracks the work. Start with the [acceptance scenarios](docs/scenarios.md)
 and [project boundaries](docs/adr/001-boundaries.md).
 
+## Follow a poster back to its sources
+
+![The final poster beside its palette reference, with both prompts](docs/qa/m2-history.png)
+
+C1 made the final selection. Its warm palette came from A2 and its composition
+from B3. Both began with image 07. A2 can leave the shortlist without losing
+its place in that story.
+
+Open a local desktop project and choose **Визуальный проект**. Write a brief,
+choose references and review the exact request. Branch from a source, compare
+versions, then [export](docs/export.md) the final or keep a private history.
+The offline simulator returns four fixed sample designs. No prompt or image
+leaves the device and no account is needed.
+
+[Try it locally](docs/desktop.md#visual-projects) · [M2 acceptance and limits](docs/qa/M2.md)
+
 ## Open the workspace
 
 ![Offline examples in the browser client](docs/qa/start-screen.png)

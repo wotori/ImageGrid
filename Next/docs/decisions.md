@@ -49,3 +49,14 @@ interaction testing. The desktop uses the same Rust operations as the CLI.
 Public deliveries and private copies have different data policies. Temporary directories
 keep incomplete outputs out of the destination. Exclusive moves close the race between
 an existence check and publication. Exercise this again on each supported filesystem.
+
+## D05 · Offline series
+
+Keep selection independent of the provider. The provider crate describes capabilities
+and scoped IDs. The creative crate owns the brief, draft and immutable snapshot.
+Storage owns durable state transitions. The job runner accepts only the concrete
+local simulator. This prevents a renderer from substituting a network adapter for
+an offline action. No new third-party runtime dependency was needed in M2.
+
+The S2 fixture launches a disposable Rust session over stdin in a test executable.
+The packaged desktop app exposes only its normal session commands and native dialogs.

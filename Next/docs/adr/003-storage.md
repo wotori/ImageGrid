@@ -108,3 +108,30 @@ presentation prefix. Items imported later follow it in source order. The prefix 
 history are updated in the same transaction as placement changes. Old annotations
 deserialize with an empty reference note. Read-only schema 5 projects keep source
 order. A writable open creates a verified backup before migration.
+
+## M2 · Visual project state
+
+[Schema 7](../../crates/storage/migrations/007_briefs.sql) separates the mutable
+notebook from numbered revisions of the brief. Each save checks the project
+revision. Restoring a brief appends a version. The composer uses the ordered
+brief and draft keys, skips excluded or empty blocks and normalizes CRLF and
+CR to LF. Personal decisions are separate from prompt blocks.
+
+[Schema 8](../../crates/storage/migrations/008_runs.sql) stores the frozen input,
+ordered parents, slot reservations and events. A reference must predate the first
+reserved result position. A completed slot must occupy its reserved position.
+The next ordinary import skips reserved ordinals, including failed slots.
+The UI reads up to 24 nodes at a time. Reference roles, original digests and
+metadata-free attachment hashes are recorded separately.
+
+Only the zero-cost simulator may claim a slot. The transaction records the claim
+before calling the adapter. A missing acknowledgement leaves the result unresolved.
+Downloads can resume independently of submission. On successful validation the
+card and ready transition commit together. Published bytes awaiting a transaction
+may leave an orphan after a crash. Verification reports these for inspection.
+
+A private copy rebinds editable references, preserves frozen snapshots and marks
+prior jobs historical. Sealed archives have a separate catalog filename. Restoration
+isolates the catalog from SQLite sidecars, checks the reports against the data
+and copies domain rows through the current schema under a fresh project identity.
+See [export formats](../export.md) and [acceptance evidence](../qa/M2.md).

@@ -37,7 +37,7 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] D06 Export from the desktop without overwriting existing files · after D05, K12, K13
 - [x] Q01 Compare CLI and desktop results for both S1 collections · after K09, K13, D06
 
-### M2 · Visual projects and offline generation (12/13)
+### M2 · Visual projects and offline generation (13/13)
 
 - [x] H01 Define a provider interface and capability checks · after F02, F03
 - [x] H02 Exercise the full lifecycle with a local simulator · after H01
@@ -51,7 +51,7 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] P06 Produce complete offline series through the simulator · after P05, H02, H03, H04
 - [x] P07 Compare versions and explore both parent paths · after P06, P03
 - [x] P08 Separate final delivery from a full creative archive · after P07, D06
-- [ ] Q02 Reopen the S2 project offline and trace both branches · after Q01, P08
+- [x] Q02 Reopen the S2 project offline and trace both branches · after Q01, P08
 
 ### M3 · Compatibility and import (0/6)
 
