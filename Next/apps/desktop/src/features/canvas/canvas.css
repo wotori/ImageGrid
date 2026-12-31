@@ -1,0 +1,285 @@
+dialog.ig-canvas[open] {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	width: 100vw;
+	height: 100dvh;
+	max-width: none;
+	max-height: none;
+	margin: 0;
+	padding: 0;
+	border: none;
+	border-radius: 0;
+	background: #141518;
+	overflow: hidden;
+	color: #f1eeea;
+	font-size: 13px;
+}
+.ig-canvas button {
+	padding: 7px 11px;
+	font-size: 13px;
+	border-radius: 7px;
+}
+.cv-top,
+.cv-line,
+.cv-dock,
+.cv-zoom,
+.cv-actions,
+.cv-error {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.cv-top,
+.cv-shelf {
+	background: #1d1e22;
+}
+.cv-top {
+	flex-wrap: wrap;
+	border-bottom: 1px solid var(--line);
+	padding: 11px 16px;
+}
+.cv-top strong {
+	margin-right: auto;
+	max-width: 30vw;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 15px;
+}
+.cv-top strong span,
+.cv-status,
+.cv-dock span {
+	color: #acafb8;
+	font-weight: 400;
+}
+.cv-status {
+	font-size: 12px;
+	margin-right: 8px;
+}
+.cv-top button[aria-label] {
+	font-size: 19px;
+	line-height: 19px;
+}
+.cv-error {
+	padding: 6px 12px;
+	background: #472c23;
+}
+.cv-body > section {
+	margin: 0;
+	border-top: 0;
+}
+.cv-stage {
+	padding: 0;
+}
+.cv-body {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}
+.cv-shelf {
+	width: 218px;
+	border-right: 1px solid var(--line);
+	padding: 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 11px;
+	min-height: 0;
+}
+.cv-line,
+.cv-dock {
+	justify-content: space-between;
+}
+.cv-line b {
+	font-size: 15px;
+}
+.cv-line button {
+	padding: 3px 10px;
+}
+.cv-shelf select {
+	padding: 7px 9px;
+	margin: 0;
+}
+.cv-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-auto-rows: max-content;
+	align-content: start;
+	flex: 1;
+	overflow: auto;
+	gap: 9px;
+}
+.cv-grid p {
+	grid-column: span 2;
+	color: var(--muted);
+}
+.cv-grid button {
+	display: block;
+	padding: 0;
+	overflow: hidden;
+	text-align: left;
+	background: #141518;
+	border-color: #393a3f;
+	cursor: grab;
+}
+.cv-grid button:hover {
+	border-color: var(--accent);
+}
+.cv-grid button span:last-child,
+.cv-current {
+	display: block;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.cv-grid button span:last-child {
+	padding: 5px 7px;
+	font-size: 12px;
+}
+.cv-grid .thumb {
+	width: 100%;
+	height: 90px;
+	object-fit: contain;
+	pointer-events: none;
+	background: #17181b;
+}
+.cv-shelf .cv-add {
+	font-size: 12px;
+	padding: 9px 2px;
+	background: #ed956f;
+	border: 0;
+	color: #231914;
+	font-weight: 650;
+}
+.cv-shelf .cv-current {
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: #ffc49c;
+	background: #332721;
+	border-color: #6b4531;
+}
+.cv-stage {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	isolation: isolate;
+}
+.cv-stage canvas {
+	display: block;
+	width: 100%;
+	height: 100%;
+	position: absolute;
+	inset: 0;
+	touch-action: none;
+	user-select: none;
+	outline: none;
+	cursor: grab;
+}
+.cv-actions,
+.cv-zoom,
+.cv-show {
+	padding: 5px;
+	background: #24252bf7;
+	border: 1px solid #44454a;
+	border-radius: 11px;
+	box-shadow: 0 6px 24px #0004;
+}
+.cv-show {
+	position: absolute;
+	top: 14px;
+	left: 14px;
+}
+.cv-actions {
+	position: absolute;
+	top: 13px;
+	left: 50%;
+	transform: translateX(-50%);
+	flex-wrap: wrap;
+	justify-content: center;
+	max-width: 95%;
+	width: max-content;
+	gap: 3px;
+}
+.cv-actions span {
+	padding: 0 12px;
+	max-width: 154px;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: #ffbe9d;
+}
+.cv-actions button,
+.cv-zoom button {
+	border: 0;
+	background: transparent;
+	padding: 5px 9px;
+}
+.cv-actions button:hover,
+.cv-zoom button:hover {
+	background: #3e4047;
+}
+.cv-actions button:last-child {
+	color: #ffaf95;
+}
+.cv-intro {
+	display: grid;
+	position: absolute;
+	inset: 0;
+	align-content: center;
+	justify-items: center;
+	gap: 8px;
+	text-align: center;
+	padding: 20px;
+	pointer-events: none;
+}
+.cv-intro b {
+	font-size: 20px;
+	letter-spacing: -0.4px;
+}
+.cv-intro span {
+	color: #a7aab2;
+}
+.cv-dock {
+	position: absolute;
+	bottom: 15px;
+	left: 18px;
+	right: 18px;
+	pointer-events: none;
+	font-size: 12px;
+}
+.cv-dock > span {
+	padding: 4px 8px;
+	background: #141518cc;
+	border-radius: 6px;
+}
+.cv-zoom {
+	pointer-events: auto;
+	margin-left: auto;
+}
+.cv-zoom output {
+	min-width: 40px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+.cv-zoom button[aria-label] {
+	font-size: 18px;
+	line-height: 19px;
+}
+@media (max-width: 920px) {
+	.cv-dock > span {
+		display: none;
+	}
+	.cv-shelf {
+		width: 182px;
+	}
+	.cv-top strong {
+		display: none;
+	}
+	.cv-top {
+		gap: 4px;
+	}
+	.cv-actions button {
+		padding: 4px 6px;
+	}
+}

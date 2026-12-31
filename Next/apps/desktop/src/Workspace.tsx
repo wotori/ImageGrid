@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Provenance } from './features/import-higgsfield/Library'
+import { Canvas } from './features/canvas/Canvas'
 import { Studio } from './studio/Studio'
 import { Export } from './export/Export'
 import { Annotations } from './annotations/Annotations'
@@ -24,7 +25,8 @@ import {
 
 export function Workspace({ initial, api }: { initial: View; api: Client }) {
 	const [view, setView] = useState(initial)
-	const [studio, setStudio] = useState(false)
+	const [panel, show] = useState<'studio' | 'canvas' | null>(null)
+	const Panel = panel === 'canvas' ? Canvas : Studio
 	const [message, setMessage] = useState('')
 	const [pending, setPending] = useState(false)
 	const [version, setVersion] = useState(0)
@@ -181,9 +183,14 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 					<button
 						className="primary"
 						disabled={pending || !!failed}
-						onClick={() => setStudio(true)}
+						onClick={() => show('studio')}
 					>
 						Визуальный проект
+					</button>
+				)}
+				{view.selection && !view.example && (
+					<button disabled={pending || !!failed} onClick={() => show('canvas')}>
+						Холст
 					</button>
 				)}
 				<label className="zoom">
@@ -290,11 +297,11 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 					))}
 				</footer>
 			)}
-			{studio && (
-				<Studio
+			{panel && (
+				<Panel
 					view={view}
 					finish={(item, revision) => {
-						setStudio(false)
+						show(null)
 						if (item && revision !== undefined) {
 							setOrigin(null)
 							setIsolated(false)

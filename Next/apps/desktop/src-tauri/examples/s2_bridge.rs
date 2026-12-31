@@ -84,10 +84,10 @@ fn main() -> Result<(), String> {
                 "studio" => ws.get(session)?.studio(
                     serde_json::from_value(args["action"].clone()).map_err(|e| e.to_string())?,
                 ),
-                "thumbnail" => Ok(json!(
-                    ws.get(session)?
-                        .preview_png(args["item"].as_str().unwrap(), 384)?
-                )),
+                "thumbnail" => Ok(json!(ws.get(session)?.preview_png(
+                    args["item"].as_str().unwrap(),
+                    serde_json::from_value(args["side"].clone()).map_err(|e| e.to_string())?
+                )?)),
                 "watch_drop" | "recent_project" => Ok(Value::Null),
                 _ => Err("Unknown test command".into()),
             }
