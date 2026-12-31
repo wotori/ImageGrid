@@ -20,7 +20,9 @@ purpose, alternatives and maintenance cost when introducing a runtime dependency
 | K06 | sha2 0.11.3 and cap-std 4.0.3, both available under MIT | Stream hashes and confine file creation to an open directory | Adopted for Next |
 | K07 | serde 1.0.230 and serde_json 1.0.158, both MIT or Apache-2.0 | Persist typed commands and inverse edits with the schema version | Adopted for Next |
 | K08 | image 0.25.10, MIT or Apache-2.0 | One bounded JPEG/PNG reader for import and future thumbnails | Adopted for Next |
-| D01 | Tauri 2, MIT or Apache-2.0, React, MIT | Desktop integration and a replaceable web interface | Proposed |
+| K12 | tempfile 3.27.0, rustix 1.1.7 and uuid 1.29.3, all available under MIT | Private staging, exclusive rename on Linux/macOS, fresh instance IDs | Adopted for Next |
+| D01 | Tauri 2.13.1 (MIT or Apache-2.0), @tauri-apps/api 2.13.0, React and React DOM 19.3.1 (MIT) | Native window and replaceable web client | Adopted for Next |
+| D01–D03 | rfd 0.17.2 (MIT) | Native pickers with paths kept in Rust | Adopted for Next |
 | H05 | MCP client, OAuth and system credential storage | Discover authorized tools and protect tokens | Evaluate later |
 
 ## D03 · Storage and external access
@@ -35,3 +37,15 @@ to avoid name collisions. Track filesystem support for hard links and directory 
 
 Keep data local by default. No automatic uploads, network credentials or paid operations
 are part of this increment. Deployment, signing and paid verification are separate work.
+
+## D04 · Desktop boundary and publication
+
+The desktop workspace uses its own lockfiles so CLI builds do not need a platform
+WebView. Maintain both lockfiles when shared crates change. Native file dialogs and
+an explicit command allowlist keep the browser client independent of system paths.
+The system WebView avoids shipping a browser engine and requires platform-specific
+interaction testing. The desktop uses the same Rust operations as the CLI.
+
+Public deliveries and private copies have different data policies. Temporary directories
+keep incomplete outputs out of the destination. Exclusive moves close the race between
+an existence check and publication. Exercise this again on each supported filesystem.

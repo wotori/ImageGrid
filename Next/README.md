@@ -7,6 +7,22 @@ A rejected poster can still be the source of the final palette.
 The [roadmap](TODO.md) tracks the work. Start with the [acceptance scenarios](docs/scenarios.md)
 and [project boundaries](docs/adr/001-boundaries.md).
 
+## Open the workspace
+
+![Offline examples in the browser client](docs/qa/start-screen.png)
+
+Start with the [desktop guide](docs/desktop.md). Choose **Город на плёнке**, select
+line 06 and move it to **Финал**. Switch to **Фильм**. The line stays in the original
+material there. Return to the teaser and undo the edit. The second sample explores
+the same interaction with posters.
+
+The browser preview above uses synthetic examples. The native window also offers
+**Новый проект** and **Открыть проект…**. Import JPEG, PNG or a JSON transcript and
+review the file counts before committing. Local project edits survive closing the
+window. Use the [CLI](docs/export.md) to deliver one ribbon or make a private copy.
+
+[See the latest verification results and remaining platform checks](docs/qa/desktop-import.md).
+
 ## Explore the interaction
 
 Open the two standalone HTML sketches locally in a browser. They use synthetic material and Russian sample text.
@@ -27,7 +43,7 @@ Use `cargo run --locked --offline -- --help` for the available commands. See [bu
 [Import the sample interview and make two cuts](docs/cli.md) using separate CLI
 processes. Check source neighbors, switch to the film, undo a teaser edit and restart.
 Local projects can also import JPEG and PNG files. The Rust engine keeps the originals
-and the selection history in the project directory. A desktop client is still pending.
+and the selection history in the project directory.
 
 ## Try a selection
 

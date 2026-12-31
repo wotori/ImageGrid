@@ -8,7 +8,7 @@ Use the fork's pinned Classic revision for behavioral comparisons. The additiona
 branch point only changes the top-level changelog. Future Classic commits do not silently change the oracle.
 
 The reusable model owns identity, order and selection state. Storage, compatibility readers and
-clients are separate consumers. An eventual desktop bridge exchanges typed commands and bounded
+clients are separate consumers. The [desktop bridge](../../contracts/v1/desktop/) exchanges typed commands and bounded
 views. The CLI must be able to exercise the model offline.
 
 ## Baseline and permissions
