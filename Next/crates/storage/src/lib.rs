@@ -1,1 +1,2 @@
-//! Reserved for transactional project storage (K05). No file access yet.
+//! SQLite project metadata and schema migrations. Session persistence belongs to K07.
+pub mod project;

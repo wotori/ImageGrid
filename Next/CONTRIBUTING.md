@@ -3,7 +3,8 @@
 From the repository root, enter `Next`. Its toolchain file pins the Rust compiler, rustfmt
 and Clippy. Use rustup with a native linker on your platform. On macOS use the Xcode command line
 tools, on Linux a system C toolchain, and on Windows the MSVC C++ build tools and Windows SDK.
-Provision the pinned toolchain once before testing offline.
+Storage compiles bundled SQLite. Provision the pinned toolchain and run
+`cargo fetch --locked` once before testing offline. The core itself has no external dependencies.
 
 Use the same commands in a terminal or PowerShell, with one command per line.
 
@@ -17,8 +18,7 @@ cargo run --locked --offline -- --help
 cargo run --locked --offline -- --version
 ```
 
-The CLI integration suite must run actual tests. Empty suites in the reserved storage and
-compatibility packages do not establish coverage. Keep the model independent of disk, the
+The CLI integration suite must run actual tests. An empty suite in the reserved compatibility package does not establish coverage. Keep the model independent of disk, the
 desktop UI and any network transport. Do not introduce production dependencies without approval.
 
 Use synthetic inputs and a fresh temporary directory for file-based tests. For example, create a
@@ -37,5 +37,6 @@ The map includes instructions for repeating the isolated Classic suite against t
 
 Run `python3 tests/fixtures/check_paths.py` for fixture path and overwrite regression cases.
 Run `python3 tests/check_demo.py` to check every built-in CLI choice against the S1 JSON.
-The demo exercises placement and source order only. Persistence, undo and navigation remain
-separate roadmap items.
+The demo exercises placement and source order. Run `cargo test --locked --offline --test navigation`,
+`cargo test --locked --offline --test history` and `cargo test --locked --offline --test schema`
+for navigation, in-memory undo/redo and SQLite metadata respectively.

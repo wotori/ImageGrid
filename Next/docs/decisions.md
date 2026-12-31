@@ -18,14 +18,13 @@ Record the exact version, license, purpose, alternatives and maintenance cost in
 
 | Decision point | Candidate | Reason to consider it | Status |
 | --- | --- | --- | --- |
-| K05 | SQLite, public domain, plus a Rust binding such as rusqlite, MIT | Local transactions and migrations | Proposed |
+| K05 | SQLite, public domain, via rusqlite 0.44.0, MIT | Local transactions and migrations | Approved for Next |
 | K06–K08 | sha2, MIT or Apache-2.0, and a bounded image decoder | Content integrity and safe thumbnails | Proposed |
 | D01 | Tauri 2, MIT or Apache-2.0, React, MIT | Desktop integration and a replaceable web interface | Proposed |
 | H05 | MCP client, OAuth and system credential storage | Discover authorized tools and protect tokens | Evaluate later |
 
 ## D03 · Storage and external access
 
-The initial model lives in memory. K05–K07 will add a versioned database, immutable originals
-and recovery. Keep data local by default. No automatic uploads, network credentials or paid
+The model lives in memory. K05 adds a [versioned database](adr/003-storage.md) for project metadata. K06 and K07 cover immutable originals and recovery. Keep data local by default. No automatic uploads, network credentials or paid
 operations are part of this increment. Deployment, signing, CI updates and paid verification
 each need separate authorization.
