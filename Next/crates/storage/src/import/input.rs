@@ -84,12 +84,22 @@ fn bounded_read(reader: impl Read, size: u64, limit: usize) -> Result<Arc<[u8]>,
     Ok(data.into())
 }
 
-pub(super) fn parse(path: &Path, remaining: &mut usize) -> Result<(Arc<[u8]>, Content), String> {
+pub(super) fn read_file(path: &Path, limit: usize) -> Result<Arc<[u8]>, String> {
+    let stat = path
+        .symlink_metadata()
+        .map_err(|_| "File no longer available")?;
+    if !stat.is_file() || path.canonicalize().map_err(|_| "Cannot resolve file")? != path {
+        return Err("File replaced or redirected during import".into());
+    }
     let file = File::open(path).map_err(|e| format!("Cannot open file ({:?})", e.kind()))?;
     let stat = file.metadata().map_err(|_| "Cannot read file size")?;
     if !stat.is_file() {
         return Err("Expected a regular file".into());
     }
+    bounded_read(file, stat.len(), limit)
+}
+
+pub(super) fn parse(path: &Path, remaining: &mut usize) -> Result<(Arc<[u8]>, Content), String> {
     let ext = extension(path);
     let json = ext == "json";
     let limit = if json {
@@ -97,7 +107,7 @@ pub(super) fn parse(path: &Path, remaining: &mut usize) -> Result<(Arc<[u8]>, Co
     } else {
         MAX_BYTES
     };
-    let data = bounded_read(file, stat.len(), limit)?;
+    let data = read_file(path, limit)?;
     if json {
         *remaining -= data.len();
         let doc = transcript(&data)?;

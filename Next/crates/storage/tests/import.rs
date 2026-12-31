@@ -168,7 +168,7 @@ fn invalid_batch_reports_files_and_lines_without_publishing_a_partial_sequence()
     assert_eq!(errors[3].file, "short.png");
     assert_eq!(p.metadata().unwrap().revision, 0);
     assert!(p.items().unwrap().is_empty());
-    assert_eq!(p.unreferenced().unwrap().len(), 1);
+    assert!(p.unreferenced().unwrap().is_empty());
     assert_eq!(
         p.import("attempt", &[dir.join("a.png")])
             .unwrap()
@@ -177,4 +177,63 @@ fn invalid_batch_reports_files_and_lines_without_publishing_a_partial_sequence()
         1
     );
     assert!(p.unreferenced().unwrap().is_empty());
+}
+
+#[test]
+fn base_change_in_empty_selection_remains_reversible_after_first_import() {
+    let (_tmp, mut p, dir) = setup();
+    p.create_selection(0, "teaser", "Teaser").unwrap();
+    p.execute(Command {
+        expected_revision: 1,
+        operation: Operation::SetBase(RibbonId::new("final").unwrap()),
+        ..take()
+    })
+    .unwrap();
+    fs::write(dir.join("demo.json"), DEMO).unwrap();
+    p.import("first", &[dir]).unwrap();
+    p.execute(Command {
+        id: CommandId::new("undo").unwrap(),
+        expected_revision: 3,
+        operation: Operation::Undo,
+        ..take()
+    })
+    .unwrap();
+    let s = p.snapshot("teaser").unwrap().selection;
+    assert_eq!(s.base().as_str(), "material");
+    assert_eq!(s.focus().unwrap().as_str(), "01");
+    p.execute(Command {
+        id: CommandId::new("redo").unwrap(),
+        expected_revision: 4,
+        operation: Operation::Redo,
+        ..take()
+    })
+    .unwrap();
+    assert_eq!(
+        p.snapshot("teaser").unwrap().selection.base().as_str(),
+        "final"
+    );
+}
+
+#[test]
+fn reusing_a_batch_id_for_changed_content_does_not_publish_a_stray_copy() {
+    let (_tmp, mut p, dir) = setup();
+    let path = dir.join("photo.png");
+    fs::write(&path, RED).unwrap();
+    p.import("first", std::slice::from_ref(&path)).unwrap();
+    let original = p.items().unwrap().remove(0);
+    fs::write(&path, DARK).unwrap();
+    assert!(matches!(
+        p.import("first", std::slice::from_ref(&path)),
+        Err(Error::CommandConflict)
+    ));
+    assert!(p.unreferenced().unwrap().is_empty());
+    assert_eq!(p.items().unwrap().len(), 1);
+    p.import("changed", &[path]).unwrap();
+    assert_eq!(p.items().unwrap().len(), 2);
+    let mut bytes = Vec::new();
+    p.original(&original.source)
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
+    assert_eq!(bytes, RED);
 }

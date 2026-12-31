@@ -299,9 +299,12 @@ impl Session {
         } else {
             &mut track.undo
         };
+        // The base can be changed before the first import. Such an edit has
+        // no saved item. Keep the newly acquired focus when applying it.
+        let empty_base_edit = matches!(edit.changes.as_slice(), [Change::Base { .. }]);
         if !stack.is_empty()
             || edit.changes.is_empty()
-            || edit.focus.is_none() != s.focus().is_none()
+            || (edit.focus.is_none() && !empty_base_edit)
         {
             return Err(CommandError::InvalidHistory);
         }

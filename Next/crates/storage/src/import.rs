@@ -51,6 +51,7 @@ struct Content {
     cards: Vec<Card>,
 }
 struct Prepared {
+    path: PathBuf,
     source: String,
     name: String,
     blob: Blob,
@@ -119,7 +120,10 @@ impl Project {
             if total > 100_000 {
                 return Err(Error::InvalidInput("Batch exceeds 100000 items".into()));
             }
-            let blob = self.publish(bytes.as_ref())?;
+            let blob = Blob {
+                digest: blobs::hex(&Sha256::digest(&bytes)),
+                bytes: bytes.len() as u64,
+            };
             // Use an opaque origin key. Two files with identical bytes are two
             // sources. A changed file produces new cards without rewriting decisions.
             let mut hash = Sha256::new();
@@ -133,6 +137,7 @@ impl Project {
                 .to_string_lossy()
                 .into_owned();
             prepared.push(Prepared {
+                path,
                 source,
                 name,
                 blob,
@@ -143,6 +148,20 @@ impl Project {
             return Err(Error::Import(issues));
         }
         let fingerprint = blobs::hex(&fingerprint.finalize());
+        // Detect a reused operation before publishing even one file. Check
+        // again under the write lock in case another process won the race.
+        let prior: Option<String> = self
+            .db
+            .query_row(
+                "SELECT fingerprint FROM imports WHERE operation_id=?1",
+                [operation],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if prior.as_ref().is_some_and(|key| key != &fingerprint) {
+            return Err(Error::CommandConflict);
+        }
+        self.publish_batch(&prepared)?;
         let tx = self.write_tx()?;
         let existing: Option<(String, Vec<u8>)> = tx
             .query_row(
@@ -176,7 +195,14 @@ impl Project {
             |r| r.get(0),
         )?;
         for file in prepared {
-            let digest:Option<String>=tx.query_row("SELECT digest FROM originals JOIN imported_sources USING(source_id) WHERE source_id=?1",[&file.source],|r|r.get(0)).optional()?;
+            let digest: Option<String> = tx
+                .query_row(
+                    "SELECT digest FROM originals JOIN imported_sources USING(source_id)
+                 WHERE source_id=?1",
+                    [&file.source],
+                    |r| r.get(0),
+                )
+                .optional()?;
             if let Some(digest) = digest {
                 if digest != file.blob.digest {
                     return Err(Error::InvalidProject);
@@ -197,6 +223,35 @@ impl Project {
         tx.commit()?;
         Ok(report)
     }
+
+    fn publish_batch(&self, files: &[Prepared]) -> Result<(), Error> {
+        let mut verified = std::collections::HashSet::new();
+        let mut known = self.db.prepare("SELECT 1 FROM blobs WHERE digest=?1")?;
+        for file in files {
+            let expected = &file.blob;
+            if !verified.insert(&expected.digest) {
+                continue;
+            }
+            if known.exists([&expected.digest])? {
+                blobs::verified(&self.root, expected)?;
+                continue;
+            }
+            // Keep at most one file resident between validation and publication.
+            // If the source changed, never associate the new bytes with old cards.
+            let bytes = input::read_file(&file.path, expected.bytes as usize)
+                .map_err(|message| Error::Import(vec![Problem::new(&file.path, message)]))?;
+            if blobs::hex(&Sha256::digest(&bytes)) != expected.digest {
+                return Err(Error::Import(vec![Problem::new(
+                    &file.path,
+                    "File changed during import",
+                )]));
+            }
+            if self.publish(bytes.as_ref())? != *expected {
+                return Err(Error::DamagedBlob);
+            }
+        }
+        Ok(())
+    }
 }
 
 fn append(
@@ -206,6 +261,7 @@ fn append(
     ordinal: &mut i64,
 ) -> Result<(), Error> {
     let Prepared {
+        path: _,
         source,
         name,
         blob,

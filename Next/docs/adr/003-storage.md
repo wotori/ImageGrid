@@ -21,7 +21,7 @@ Open for writing once to let SQLite recover after a crash.
   sequence and ribbon. The ribbon index looks up membership. Join sequence positions for order.
   Deferred keys let the selection, its base and its focused member be inserted atomically.
   History is keyed by selection, stack and ordinal. Receipts outlive an abandoned redo branch.
-  Encoding and replay of the payloads are reserved for K07.
+  Schema 4 defines typed receipt and inverse-edit payloads.
 
 ## Opening, upgrades and recovery
 
@@ -76,7 +76,9 @@ dimensions and transcript text. Choose files explicitly or a directory containin
 input material. A folder walk is depth-first in sorted native path order. Links, repeated
 paths, hidden children, project directories and common build folders are skipped.
 A JSON file in a chosen directory must be a transcript. Invalid files reject the batch.
-File copies may still be visible in the unreferenced inventory after that rejection.
+Validate the complete batch and check any prior operation ID before copying. Read and
+check new content again before publication. A filesystem or transaction failure during
+publication can leave copies in the unreferenced inventory.
 
 See the [UTF-8 example](../../tests/fixtures/transcript/demo.json). A transcript needs a
 source label, positive durationMs and nonempty items. Each item needs a short unique ID,
@@ -97,6 +99,6 @@ Limits per batch are 100,000 directory entries, 64 levels, 100,000 cards and 32 
 of transcripts with at most 8 MiB each. JPEG and PNG have a strict end marker, 64 MiB
 input, 16,384 pixels per side, 40 million pixels and a 256 MiB decoder allocation
 budget. The shared decoder checks output size before decoding. The caller stops waiting
-after ten seconds. An overdue thread keeps one of four slots until it exits. This is
-a wait limit, not process isolation or a hard limit on total memory. Filesystem reads
+after ten seconds. An overdue thread keeps one of four slots until it exits. The wait limit leaves
+the worker running in the same process and does not cap total memory. Filesystem reads
 are synchronous. Use stable local inputs during import.

@@ -148,3 +148,21 @@ fn parse_and_integrity_failures_are_distinct_from_syntax_errors() {
     assert_eq!(error(d, "verify p", 1)["error"], "damaged_original");
     error(d, "import p first demo.json", 1);
 }
+
+#[test]
+fn concurrent_edits_at_one_revision_cannot_both_win() {
+    let dir = setup();
+    let d = dir.path();
+    let mut codes = std::thread::scope(|scope| {
+        let first = scope.spawn(|| cli(d, "--id one --revision 3 move p teaser final 06"));
+        let second = scope.spawn(|| cli(d, "--id two --revision 3 move p teaser candidates 06"));
+        [first, second].map(|h| h.join().unwrap().status.code().unwrap())
+    });
+    codes.sort();
+    assert_eq!(codes, [0, 3]);
+    assert_eq!(
+        run(d, "undo p teaser")["receipt"]["affected"],
+        json!(["06"])
+    );
+    assert_eq!(run(d, "undo p teaser")["receipt"]["affected"], json!([]));
+}
