@@ -1,6 +1,6 @@
 //! Explicit offline simulator. Time, order and failures are controlled by the caller.
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 pub const MODEL: &str = "poster-test-v1";
 pub fn scope() -> Scope {
     Scope {
@@ -29,14 +29,18 @@ pub struct MockProvider {
     pub failed: Option<u8>,
     pub broken: Option<u8>,
     accepted: BTreeMap<String, u8>,
-    ready: Vec<u8>,
+    ready: BTreeSet<String>,
 }
 impl MockProvider {
     pub fn accepted(&self) -> usize {
         self.accepted.len()
     }
-    pub fn complete(&mut self, slot: u8) {
-        self.ready.push(slot)
+    pub fn complete(&mut self, job: &External<JobId>) -> Result<(), Error> {
+        if job.scope != scope() || !self.accepted.contains_key(&job.id.0) {
+            return Err(Error::Invalid);
+        }
+        self.ready.insert(job.id.0.clone());
+        Ok(())
     }
     pub fn bytes(slot: u8) -> Result<Vec<u8>, Error> {
         if !(1..=4).contains(&slot) {
@@ -91,7 +95,7 @@ impl GenerationProvider for MockProvider {
         self.calls.push((Call::Status, job.id.0.clone()));
         Ok(if self.failed == Some(n) {
             Status::Failed
-        } else if self.ready.contains(&n) {
+        } else if self.ready.contains(&job.id.0) {
             Status::Ready(External {
                 scope: scope(),
                 id: ResultId(job.id.0.clone()),
@@ -106,7 +110,8 @@ impl GenerationProvider for MockProvider {
         }
         let slot = *self.accepted.get(&id.id.0).ok_or(Error::Invalid)?;
         self.calls.push((Call::Download, id.id.0.clone()));
-        if !self.ready.contains(&slot) || self.failed == Some(slot) || self.broken == Some(slot) {
+        if !self.ready.contains(&id.id.0) || self.failed == Some(slot) || self.broken == Some(slot)
+        {
             return Err(Error::Unavailable);
         }
         Self::bytes(slot)

@@ -20,7 +20,7 @@ fn deterministic() {
         for n in [3, 1, 4, 2] {
             let j = &jobs[n as usize - 1];
             assert_eq!(m.status(j), Ok(Status::Running));
-            m.complete(n);
+            m.complete(j).unwrap();
             let Ok(Status::Ready(id)) = m.status(j) else {
                 panic!()
             };
@@ -51,7 +51,7 @@ fn no_implicit_retries() {
     let job = m.submit(&req, &q, "A", 2).unwrap();
     assert_eq!(m.status(&job), Ok(Status::Failed));
     let job = m.submit(&req, &q, "A", 3).unwrap();
-    m.complete(3);
+    m.complete(&job).unwrap();
     let Ok(Status::Ready(id)) = m.status(&job) else {
         panic!()
     };
@@ -59,4 +59,27 @@ fn no_implicit_retries() {
     m.broken = None;
     assert!(m.download(&id).is_ok());
     assert_eq!(m.accepted(), 3);
+}
+
+#[test]
+fn same_slot_number_in_other_runs_is_still_pending() {
+    let mut m = MockProvider::default();
+    let req = request();
+    let q = m.estimate(&req).unwrap();
+    let first = m.submit(&req, &q, "A", 1).unwrap();
+    let second = m.submit(&req, &q, "B", 1).unwrap();
+    m.complete(&first).unwrap();
+    assert!(matches!(m.status(&first), Ok(Status::Ready(_))));
+    assert_eq!(m.status(&second), Ok(Status::Running));
+    assert!(
+        m.download(&External {
+            scope: scope(),
+            id: ResultId(second.id.0.clone())
+        })
+        .is_err()
+    );
+    let mut foreign = second.clone();
+    foreign.scope.workspace = WorkspaceId("other".into());
+    assert_eq!(m.complete(&foreign), Err(Error::Invalid));
+    assert_eq!(m.status(&second), Ok(Status::Running));
 }

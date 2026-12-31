@@ -43,6 +43,11 @@ export function Editor({
 	const picked = node?.graph.nodes[0]
 	const bound = versions.find((v) => v.id === d.brief)
 	const preview = versions.find((v) => v.id === candidate)
+	const lockedRestore =
+		preview &&
+		w.pins.some(
+			(k) => !preview.value.pins.includes(k) || w.fields[k] !== preview.value.fields[k],
+		)
 	const update = (patch: Partial<Draft>) =>
 		change({
 			...b,
@@ -110,7 +115,9 @@ export function Editor({
 						</option>
 					))}
 				</select>
-				<button onClick={() => add(d)}>+ Ветка</button>
+				<button disabled={b.drafts.length >= 64} onClick={() => add(d)}>
+					+ Ветка
+				</button>
 			</div>
 			<details open={!versions.length}>
 				<summary>Бриф · {versions.length ? 'B' + versions.length : 'нет версии'}</summary>
@@ -183,7 +190,11 @@ export function Editor({
 							>
 								Применить B{preview.id}
 							</button>
+							{lockedRestore && (
+								<small>Открепите поля брифа перед восстановлением.</small>
+							)}
 							<button
+								disabled={lockedRestore}
 								onClick={() => {
 									publish(preview.id)
 									choose(undefined)
@@ -332,6 +343,7 @@ export function Editor({
 					<input value={d.title} onChange={(e) => update({ title: e.target.value })} />
 				</label>
 				<button
+					disabled={b.templates.length >= 64}
 					onClick={() =>
 						change({ ...b, templates: [...b.templates, cloneDraft(d, d.title)] })
 					}
@@ -339,7 +351,7 @@ export function Editor({
 					Сохранить шаблон
 				</button>
 				{b.templates.map((t, i) => (
-					<button key={t.id} onClick={() => add(t)}>
+					<button disabled={b.drafts.length >= 64} key={t.id} onClick={() => add(t)}>
 						Из шаблона {i + 1} · {t.title}
 					</button>
 				))}

@@ -235,3 +235,34 @@ fn export_jobs_are_session_scoped_and_never_accept_paths() {
     assert!(last.write(&other, Target::Portable).is_err());
     assert!(!other.exists());
 }
+
+#[test]
+fn studio_queries_and_writes_never_follow_the_active_session() {
+    use imagegrid_desktop::studio::StudioCommand;
+    let tmp = tempfile::tempdir().unwrap();
+    let first = tmp.path().join("first");
+    let second = tmp.path().join("second");
+    init(&first);
+    init(&second);
+    let ws = Workspace::default();
+    let old = ws.open(&first, false).unwrap();
+    let stale = ws.get(&old.session).unwrap();
+    let mut book = stale.studio(StudioCommand::Load).unwrap()["state"]["book"].clone();
+    book["drafts"][0]["keep"] = json!("private");
+    let next = ws.open(&second, false).unwrap();
+    let edit =
+        serde_json::from_value(json!({"op":"save","revision":old.view.revision,"book":book}))
+            .unwrap();
+    assert_eq!(stale.studio(edit).unwrap_err(), CLOSED);
+    let fresh = ws.get(&next.session).unwrap();
+    assert_eq!(
+        fresh.studio(StudioCommand::Load).unwrap()["state"]["book"]["drafts"][0]["keep"],
+        ""
+    );
+    for invalid in [
+        json!({"op":"process","id":"x","number":1,"path":"/tmp"}),
+        json!({"op":"launch","revision":2,"id":"x","fingerprint":"x","provider":"remote"}),
+    ] {
+        assert!(serde_json::from_value::<StudioCommand>(invalid).is_err());
+    }
+}

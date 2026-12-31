@@ -111,3 +111,25 @@ fn linked_store_and_linked_digest_cannot_touch_a_neighbor() {
     assert_eq!(fs::read(neighbor.join("backup")).unwrap(), b"keep");
     assert_eq!(p.metadata().unwrap().revision, 0);
 }
+
+#[test]
+fn storage_full_and_permission_denied_preserve_committed_originals() {
+    struct Fault(io::ErrorKind);
+    impl Read for Fault {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(self.0.into())
+        }
+    }
+    for kind in [io::ErrorKind::StorageFull, io::ErrorKind::PermissionDenied] {
+        let (tmp, mut p) = setup();
+        p.store_original("a", "first", &b"first"[..]).unwrap();
+        let stream = (&b"part"[..]).chain(Fault(kind));
+        assert!(matches!(p.store_original("b","next",stream),Err(Error::Io(e)) if e.kind()==kind));
+        drop(p);
+        let reopened = Project::open(&tmp.path().join("project"), Access::ReadOnly).unwrap();
+        assert_eq!(reopened.metadata().unwrap().revision, 1);
+        assert_eq!(read(&reopened, "a"), b"first");
+        assert!(matches!(reopened.original("b"), Err(Error::Missing)));
+        assert_eq!(reopened.verify_originals().unwrap(), 1);
+    }
+}

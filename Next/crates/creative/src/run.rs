@@ -31,12 +31,15 @@ impl RunSnapshot {
             && self.request == self.draft.compose(&self.brief.value)
             && self.draft.refs.len() == self.attachments.len()
             && self.draft.refs.len() <= 2
-            && self
-                .draft
-                .refs
-                .iter()
-                .zip(&self.attachments)
-                .all(|(r, h)| r.attach == h.is_some() && !r.role.trim().is_empty())
+            && self.draft.refs.iter().zip(&self.attachments).all(|(r, h)| {
+                r.attach == h.is_some()
+                    && imagegrid_providers::mock::model().roles.contains(&r.role)
+                    && h.iter().chain(std::iter::once(&r.version)).all(|v| {
+                        v.len() == 64
+                            && v.bytes()
+                                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                    })
+            })
             && MockProvider::default().check(&self.request).is_ok()
     }
 }

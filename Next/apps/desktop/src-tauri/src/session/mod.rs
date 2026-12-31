@@ -105,6 +105,9 @@ pub fn explain(err: Error) -> String {
         Error::Io(e) if e.kind() == std::io::ErrorKind::StorageFull => {
             "Недостаточно места на диске."
         }
+        Error::InvalidInput(ref e) if e.starts_with("Remove credentials") => {
+            "Уберите ключи доступа и временные ссылки из текста перед экспортом."
+        }
         Error::Missing => "Карточка или отбор не найдены.",
         Error::UnsafePath => "Недоступная папка или ссылка.",
         Error::UnsupportedSchema(_) => "Неизвестная версия проекта.",

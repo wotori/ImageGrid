@@ -45,36 +45,64 @@ pub enum StudioCommand {
 }
 impl Session {
     pub fn studio(&self, cmd: StudioCommand) -> Result<Value, String> {
-        self.with_project(|p|{
- use StudioCommand::*;
- Ok(match cmd{
- Load=>json!({"state":p.studio()?,"model":model()}),
- Save{revision,book}=>json!(p.save_book(revision,&book)?),
- Publish{revision,restore}=>{p.publish_brief(revision,restore)?;json!(p.studio()?)},
- Gallery{selection,filter,offset}=>json!(p.gallery(&selection,&filter,offset)?),
- Series{before}=>json!(p.runs_page(before)?.into_iter().map(|(seq,id)|json!({"seq":seq,"id":id,"label":imagegrid_storage::runs::label(seq as u64)})).collect::<Vec<_>>()),
- Node{item}=>{
- let graph=p.lineage(&item,1,24)?;
- let run=graph.nodes[0].run.as_deref().map(|id|p.run(id)).transpose()?;
- json!({"graph":graph,"run":run})
- },
- Preview{revision}=>{
- let frozen=p.prepare_run()?;
- let current=p.metadata()?.revision;
- if revision!=current{return Err(imagegrid_storage::project::Error::Conflict{current})}
- json!({"fingerprint":frozen.fingerprint(),"snapshot":frozen})
- }
- Launch{revision,id,fingerprint}=>{
- p.reserve_demo(revision,&id,&fingerprint)?;
- json!({"revision":p.metadata()?.revision,"run":p.run(&id)?})
- }
- Run{id}=>json!(p.run(&id)?),
- Process{id,number}=>{
- let mut provider=MockProvider::default();
- let outcome=imagegrid_jobs::process(p,&mut provider,&id,number);
- json!({"revision":p.metadata()?.revision,"run":p.run(&id)?,"error":outcome.err().map(crate::session::explain)})
- }
- })
- })
+        use StudioCommand::*;
+        use imagegrid_storage::{project::Error, runs::label};
+        self.with_project(|p| {
+            let reply = match cmd {
+                Load => json!({"state":p.studio()?,"model":model()}),
+                Save { revision, book } => json!(p.save_book(revision, &book)?),
+                Publish { revision, restore } => {
+                    p.publish_brief(revision, restore)?;
+                    json!(p.studio()?)
+                }
+                Gallery {
+                    selection,
+                    filter,
+                    offset,
+                } => json!(p.gallery(&selection, &filter, offset)?),
+                Series { before } => {
+                    let page = p
+                        .runs_page(before)?
+                        .into_iter()
+                        .map(|(seq, id)| json!({"seq":seq,"id":id,"label":label(seq as u64)}))
+                        .collect::<Vec<_>>();
+                    json!(page)
+                }
+                Node { item } => {
+                    let graph = p.lineage(&item, 1, 24)?;
+                    let run = graph.nodes[0]
+                        .run
+                        .as_deref()
+                        .map(|id| p.run(id))
+                        .transpose()?;
+                    json!({"graph":graph,"run":run})
+                }
+                Preview { revision } => {
+                    let frozen = p.prepare_run()?;
+                    let current = p.metadata()?.revision;
+                    if revision != current {
+                        return Err(Error::Conflict { current });
+                    }
+                    json!({"fingerprint":frozen.fingerprint(),"snapshot":frozen})
+                }
+                Launch {
+                    revision,
+                    id,
+                    fingerprint,
+                } => {
+                    p.reserve_demo(revision, &id, &fingerprint)?;
+                    json!({"state":p.studio()?,"run":p.run(&id)?})
+                }
+                Run { id } => json!(p.run(&id)?),
+                Process { id, number } => {
+                    let mut provider = MockProvider::default();
+                    let outcome = imagegrid_jobs::process(p, &mut provider, &id, number);
+                    let error = outcome.err().map(crate::session::explain);
+                    // Never pair a newer revision with an older editable draft.
+                    json!({"state":p.studio()?,"run":p.run(&id)?,"error":error})
+                }
+            };
+            Ok(reply)
+        })
     }
 }

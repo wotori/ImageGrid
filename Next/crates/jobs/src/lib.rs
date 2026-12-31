@@ -61,7 +61,7 @@ pub fn process(p: &mut Project, provider: &mut MockProvider, id: &str, n: u8) ->
     if matches!(slot.state.as_str(), "accepted" | "draft") {
         p.transition(id, n, Event::Running)?;
     }
-    provider.complete(n);
+    provider.complete(&job).map_err(|_| Error::InvalidProject)?;
     let result = if slot.state == "downloading" {
         External {
             scope: mock::scope(),

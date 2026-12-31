@@ -54,13 +54,29 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 	const ids = ig('import', project, 'seed', join(input, 'posters')).added
 	const selection = scenario.expected.outputSelection
 	ig('selection', 'create', project, selection, 'Афиша')
-	ig('focus', project, selection, ids[6])
+	ig('selection', 'create', project, 'working', 'Рабочий')
+	ig('focus', project, 'working', ids[6])
+	const arrivals: number[][] = []
 	let native = start(bridge, project)
 	const calls: string[] = []
 	try {
 		await page.exposeFunction('nativeFixture', async (cmd: string, args: any) => {
 			if (cmd === 'studio') calls.push(args.action.op)
 			const answer = await native.call(cmd, args)
+			if (cmd === 'studio' && args.action.op === 'launch') arrivals.push([])
+			if (cmd === 'studio' && args.action.op === 'process') {
+				const order = arrivals.at(-1)!
+				order.push(args.action.number)
+				if (order.length === 4) {
+					// The simulator delivers the second completed result again.
+					const replay = await native.call(cmd, {
+						...args,
+						action: { ...args.action, number: 2 },
+					})
+					expect(replay).toEqual(answer)
+					order.push(2)
+				}
+			}
 			if (cmd === 'thumbnail' && answer.ok)
 				answer.ok = Buffer.from(answer.ok).toString('base64')
 			return answer
@@ -148,6 +164,11 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 		await label('Серия').selectOption({ label: 'Серия A' })
 		await click('A2 · Готово')
 		await expect(page.locator('.studio-canvas strong').first()).toHaveText('A2')
+		await click('Показать в отборе')
+		await expect(page.locator('.card[aria-pressed=true]')).toContainText('A2')
+		await click('Финал')
+		await expect(page.locator('.lane.active')).toHaveAttribute('aria-label', 'Финал')
+		await click('Визуальный проект')
 		await click('+ Взять выбранную работу')
 		await label('Роль 1').selectOption('палитра')
 		await label('Серия').selectOption({ label: 'Серия B' })
@@ -173,6 +194,17 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 		await click('Начать ветку отсюда')
 		await stable()
 		await expect(label('Серия').locator('option:checked')).toHaveText('Серия C')
+		await click('← К отбору')
+		await expect(page.locator('.card[aria-pressed=true]')).toContainText('A2')
+		await click('Кандидаты')
+		await expect(page.locator('.lane.active')).toHaveAttribute('aria-label', 'Кандидаты')
+		await click('Заметки и теги')
+		await page.getByLabel('Заметка о референсе').fill('Из A2 взяли палитру.')
+		await click('Сохранить')
+		await click('Афиша')
+		await expect(button('Афиша')).toHaveAttribute('aria-pressed', 'true')
+		await click('Визуальный проект')
+		await label('Серия').selectOption({ label: 'Серия C' })
 		await click('C1 · Готово')
 		await expect(page.locator('.studio-canvas strong').first()).toHaveText('C1')
 		await click('Показать в отборе')
@@ -190,6 +222,11 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 		)
 		const final = ig('show', project, selection).ribbons.final
 		expect(final).toEqual([items[20].id])
+		expect(arrivals).toEqual(scenario.runs.map((r: any) => r.arrival))
+		const working = ig('show', project, 'working')
+		expect(working.ribbons.final).toEqual([])
+		expect(working.ribbons.candidates).toEqual([items[13].id])
+		expect(JSON.stringify(working)).toContain('Из A2 взяли палитру.')
 		const deliver = async (history: boolean) => {
 			await click('Экспорт…')
 			if (history) await click('История проекта')
@@ -242,6 +279,9 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 		await expect(page.getByText('Серия A · B1 · архив')).toBeVisible()
 		const restored = join(tmp, 'restored')
 		expect(ig('items', restored).items).toEqual(items)
+		const workingAgain = ig('show', restored, 'working')
+		expect(workingAgain.ribbons).toEqual(working.ribbons)
+		expect(JSON.stringify(workingAgain)).toContain('Из A2 взяли палитру.')
 		expect(ig('show', restored, selection).ribbons.final).toEqual(final)
 		expect(ig('verify', restored).unreferenced).toEqual([])
 		const again = ig('history', restored, final[0], join(tmp, 'again'))

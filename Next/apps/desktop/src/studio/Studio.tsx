@@ -4,6 +4,7 @@ import { names, ribbons, type View } from '../bridge/client'
 import {
 	api,
 	cloneDraft,
+	compare,
 	current,
 	refFor,
 	message,
@@ -32,7 +33,7 @@ const status: Record<string, string> = {
 	declined: 'Отклонено',
 	ready: 'Готово',
 }
-type Result = { run: Run; revision: number; error?: string }
+type Result = { run: Run; state: State; error?: string }
 export function Studio({
 	view,
 	finish,
@@ -56,6 +57,8 @@ export function Studio({
 	const [serial, refresh] = useState(0)
 	const [node, setNode] = useState<NodeInfo>()
 	const [series, setSeries] = useState<Summary[]>([])
+	const [more, setMore] = useState(false)
+	const [generation, updateSeries] = useState(0)
 	const [run, setRun] = useState<Run>()
 	const [plan, setPlan] = useState<Plan>()
 	const [currentSlot, setSlot] = useState(0)
@@ -95,15 +98,24 @@ export function Studio({
 				}
 			})
 			.catch((e) => setError(message(e)))
+		return () => {
+			live = false
+		}
+	}, [filter, offset, serial])
+	useEffect(() => {
+		let live = true
 		void call<Summary[]>('series')
 			.then((s) => {
-				if (live) setSeries(s)
+				if (live) {
+					setSeries(s)
+					setMore(s.length === 20)
+				}
 			})
 			.catch((e) => setError(message(e)))
 		return () => {
 			live = false
 		}
-	}, [filter, offset, serial])
+	}, [generation])
 	useEffect(() => {
 		let live = true
 		setNode(undefined)
@@ -175,6 +187,10 @@ export function Studio({
 	}
 	function branch(source: NodeInfo) {
 		const b = state!.book
+		if (b.drafts.length >= 64) {
+			setError('В проекте уже есть 64 черновика.')
+			return
+		}
 		const base = source.run?.snapshot.draft ?? current(b)
 		const next = cloneDraft(base, 'Ветка · ' + source.graph.nodes[0].title)
 		next.refs = next.pins.includes('refs')
@@ -195,7 +211,8 @@ export function Studio({
 		setSlot(n)
 		try {
 			const reply = await call<Result>('process', { id, number: n })
-			revision.current = reply.revision
+			revision.current = reply.state.revision
+			setState(reply.state)
 			setRun(reply.run)
 			if (reply.error) setError(reply.error)
 		} finally {
@@ -212,10 +229,12 @@ export function Studio({
 				fingerprint,
 				revision: revision.current,
 			})
-			revision.current = reply.revision
+			revision.current = reply.state.revision
+			setState(reply.state)
 			setPlan(undefined)
 			if (pane.current) pane.current.scrollTop = 0
 			setRun(reply.run)
+			updateSeries((x) => x + 1)
 			setFilter(id)
 			setOffset(0)
 			refresh((x) => x + 1)
@@ -346,6 +365,22 @@ export function Studio({
 								</option>
 							))}
 						</select>
+						{more && (
+							<button
+								disabled={busy}
+								onClick={() =>
+									locked(async () => {
+										const page = await call<Summary[]>('series', {
+											before: series.at(-1)?.seq,
+										})
+										setSeries([...series, ...page])
+										setMore(page.length === 20)
+									})
+								}
+							>
+								Ещё серии
+							</button>
+						)}
 						<button disabled={!offset} onClick={() => setOffset(offset - 24)}>
 							Назад
 						</button>
@@ -442,6 +477,14 @@ export function Studio({
 										{plan.snapshot.request.params.count}
 									</strong>
 									<pre>{plan.snapshot.request.prompt}</pre>
+									{node?.run && (
+										<small>
+											Изменения относительно {active?.title} ·{' '}
+											{compare(node.run.snapshot, plan.snapshot).join(
+												' · ',
+											) || 'Запрос совпадает'}
+										</small>
+									)}
 									{plan.snapshot.draft.refs.map((r, i) => (
 										<div key={i} className="ref-row">
 											<Thumbnail session={session} item={r.item} />

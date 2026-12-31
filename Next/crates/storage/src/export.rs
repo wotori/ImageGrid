@@ -111,7 +111,9 @@ fn stage(
     }
     let parent = parent.canonicalize()?;
     for ancestor in parent.ancestors() {
-        if ancestor.join(DATABASE).try_exists()? {
+        if ancestor.join(DATABASE).try_exists()?
+            || ancestor.join(crate::archive::CATALOG).try_exists()?
+        {
             return Err(Error::UnsafePath);
         }
     }

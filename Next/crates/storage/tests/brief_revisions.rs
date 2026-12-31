@@ -59,3 +59,30 @@ fn unlocking_requires_a_separate_revision() {
         .insert("palette".into(), Some("".into()));
     assert!(p.save_book(3, &next).is_err());
 }
+
+#[test]
+fn restoring_an_earlier_brief_cannot_unlock_a_pinned_field() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut p = Project::create(&tmp.path().join("p"), "p", "t").unwrap();
+    let mut book = Notebook::default();
+    book.working
+        .fields
+        .insert("palette".into(), Some("blue".into()));
+    p.save_book(0, &book).unwrap();
+    p.publish_brief(1, None).unwrap();
+    book.working
+        .fields
+        .insert("palette".into(), Some("red".into()));
+    book.working.pins.insert("palette".into());
+    book.drafts[0].brief = Some(1);
+    book.drafts[0].pins.insert("brief".into());
+    p.save_book(2, &book).unwrap();
+    assert!(p.publish_brief(3, Some(1)).is_err());
+    let mut bypass = book.clone();
+    bypass.drafts[0].exclude.insert("palette".into());
+    assert!(p.save_book(3, &bypass).is_err());
+    assert_eq!(p.studio().unwrap().book, book);
+    book.working.pins.clear();
+    p.save_book(3, &book).unwrap();
+    p.publish_brief(4, Some(1)).unwrap();
+}

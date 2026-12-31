@@ -17,7 +17,7 @@ use std::{
     path::Path,
 };
 
-const CATALOG: &str = "catalog.ig";
+pub(crate) const CATALOG: &str = "catalog.ig";
 const INDEX: &str = "history.json";
 const TRACE: &str = "history.txt";
 

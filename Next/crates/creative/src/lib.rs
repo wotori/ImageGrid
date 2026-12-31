@@ -187,6 +187,11 @@ impl Notebook {
                         prev.pins.iter().all(|k| {
                             !diff.contains(k)
                                 && prev.exclude.contains(k) == next.exclude.contains(k)
+                                && (k != "brief"
+                                    || BRIEF.iter().all(|field| {
+                                        prev.exclude.contains(*field)
+                                            == next.exclude.contains(*field)
+                                    }))
                         })
                     })
             })

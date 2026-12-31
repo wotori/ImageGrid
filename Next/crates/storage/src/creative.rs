@@ -103,13 +103,23 @@ impl Project {
         let mut current = read(&tx)?;
         let parent = current.briefs.last().map(|b| b.id);
         if let Some(id) = restore {
-            current.book.working = current.brief(id)?.clone();
+            let restored = current.brief(id)?.clone();
+            let working = &current.book.working;
+            if working.pins.iter().any(|k| {
+                !restored.pins.contains(k) || restored.fields.get(k) != working.fields.get(k)
+            }) {
+                return Err(invalid());
+            }
+            current.book.working = restored;
         }
         let value = &current.book.working;
         if value.fields.values().flatten().all(|s| s.trim().is_empty()) {
             return Err(invalid());
         }
-        let id = parent.unwrap_or_default() + 1;
+        let id = parent
+            .unwrap_or_default()
+            .checked_add(1)
+            .ok_or(Error::InvalidProject)?;
         tx.execute(
             "INSERT INTO briefs VALUES(?1,?2,?3,?4)",
             params![id, parent, restore, encode(value)?],

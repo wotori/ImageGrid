@@ -231,3 +231,40 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod crash {
+    use crate::project::{Access, Error, Project};
+
+    #[test]
+    fn exit_between_object_and_database() {
+        const KEY: &str = "IG_TEST_BLOB_CRASH_DIR";
+        if let Some(dir) = std::env::var_os(KEY) {
+            let p = Project::open(std::path::Path::new(&dir), Access::ReadWrite).unwrap();
+            p.publish(&b"uncommitted"[..]).unwrap();
+            std::process::exit(73)
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("p");
+        let mut p = Project::create(&path, "p", "Test").unwrap();
+        let blob = p
+            .store_original("first", "first", &b"original"[..])
+            .unwrap();
+        drop(p);
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "blobs::crash::exit_between_object_and_database"])
+            .env(KEY, &path)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(73));
+        let p = Project::open(&path, Access::ReadWrite).unwrap();
+        assert_eq!(p.metadata().unwrap().revision, 1);
+        assert_eq!(p.verify_originals().unwrap(), 1);
+        assert_eq!(
+            std::fs::read(path.join("objects").join(blob.digest)).unwrap(),
+            b"original"
+        );
+        assert!(matches!(p.original("second"), Err(Error::Missing)));
+        assert_eq!(p.unreferenced().unwrap().len(), 1);
+    }
+}
