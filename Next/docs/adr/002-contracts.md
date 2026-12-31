@@ -42,7 +42,8 @@ shapes require a new version with its own examples.
 2. Look up `(project_id, command_id)`. Compare the entire validated body including selection
    and expected revision. Object key order and whitespace are immaterial. Array order matters.
    Return the original receipt on equality, even after restart or later writes. Reusing the
-   ID with a different body returns `command_id_conflict`.
+   ID with a different body returns `command_id_conflict`. Keep private copies of both the
+   original command and its receipt so callers cannot mutate the record on write or replay.
 3. For a fresh ID, check `expected_revision` against the committed revision inside the write
    transaction. On `revision_conflict` return the current revision. Reload before issuing a
    new intent with a new ID. Report `source_unavailable` when required source bytes are missing.
@@ -50,13 +51,21 @@ shapes require a new version with its own examples.
    with `invalid_command`. Moving to the current ribbon records a receipt with unchanged
    revision and empty `affected_ids`, without history or events.
 5. Commit the change, reversible history and receipt atomically. Increment the revision once
-   per committed change. Publish the change only after commit. Rejection and replay produce
+   per committed change. At the maximum revision reject changes with `revision_exhausted`
+   before any mutation. Replays and unchanged moves remain valid at that boundary.
+   Publish the change only after commit. Rejection and replay produce
    no change event. A receipt echoes the command context and lists affected IDs in the
    operation's entity kind. Rejections echo a command ID only when safely decoded.
 6. Apply a change notification to the active view only if project, selection and session all
    match. Drop stale or repeated revisions. On a gap refresh the view from committed state.
    Apply the same context checks to delayed replies using the session captured on dispatch.
    A replayed receipt acknowledges the original command and cannot rewind the view.
+
+Validate a receipt against its original command. Project, selection and command IDs must
+match. A change advances the expected revision by one. A move lists its item ID unless
+unchanged. A local run lists its run ID and requires a nonempty `slot_ids` array. An
+approval lists its approval ID and requires a `reservation`. These two extra fields are
+exclusive to their respective operations.
 
 ## Creative history and jobs
 

@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from copy import deepcopy
 from pathlib import Path
 
 
@@ -34,6 +35,16 @@ def matches(value, rule):
         return matches(value, DEFS[ref.split("/")[-1]])
     if "oneOf" in rule and rule.keys() == {"$schema", "$defs", "oneOf"}:
         return sum(matches(value, branch) for branch in rule["oneOf"]) == 1
+    if "not" in rule:
+        base = {k: v for k, v in rule.items() if k != "not"}
+        return matches(value, base) and not matches(value, rule["not"])
+    if "if" in rule and "then" in rule:
+        base = {k: v for k, v in rule.items() if k not in ("if", "then")}
+        return matches(value, base) and (not matches(value, rule["if"]) or matches(value, rule["then"]))
+    if rule.keys() == {"required"}:
+        return value.keys() >= set(rule["required"])
+    if rule.keys() == {"properties"}:
+        return all(matches(value[k], field) for k, field in rule["properties"].items() if k in value)
     if rule.keys() == {"const"}:
         return type(value) is type(rule["const"]) and value == rule["const"]
     if rule.keys() == {"enum"}:
@@ -53,6 +64,28 @@ def matches(value, rule):
     raise ValueError(f"Unsupported schema rule {rule}")
 
 
+def valid_receipt(command, reply):
+    """Check the receipt against its original command, including replayed receipts."""
+    if not matches(reply, DEFS["Receipt"]):
+        return False
+    if not any(matches(command, DEFS[k]) for k in ("Move", "StartLocalRun", "ApproveQuote")):
+        return False
+    if any(reply[k] != command[k] for k in ("project_id", "selection_id", "command_id")):
+        return False
+    operation = command["operation"]
+    if ("slot_ids" in reply) != (operation == "start_local_run"):
+        return False
+    if ("reservation" in reply) != (operation == "approve_quote"):
+        return False
+    if operation == "move" and not reply["affected_ids"]:
+        return reply["revision"] == command["expected_revision"]
+    if operation == "start_local_run" and not reply["slot_ids"]:
+        return False
+    field = {"move": "item_id", "start_local_run": "run_id", "approve_quote": "approval_id"}[operation]
+    return (reply["affected_ids"] == [command[field]]
+            and reply["revision"] == command["expected_revision"] + 1)
+
+
 def apply_move(state, command):
     """A small S1 oracle for project-scoped command receipts."""
     if isinstance(command, dict) and type(command.get("schema")) is int and command["schema"] != 1:
@@ -65,7 +98,7 @@ def apply_move(state, command):
     if key in state["receipts"]:
         original, reply = state["receipts"][key]
         if command == original:
-            return reply
+            return deepcopy(reply)
         return {"schema": 1, "error": "command_id_conflict", "command_id": key}
     if command["expected_revision"] != state["revision"]:
         return {"schema": 1, "error": "revision_conflict", "command_id": key, "revision": state["revision"]}
@@ -77,15 +110,19 @@ def apply_move(state, command):
         return {"schema": 1, "error": "invalid_command", "command_id": key}
     changed = selection[item] != target
     if changed:
+        if state["revision"] >= DEFS["Counter"]["maximum"]:
+            return {"schema": 1, "error": "revision_exhausted", "command_id": key}
         selection[item] = target
         state["revision"] += 1
     reply = {k: command[k] for k in ("schema", "project_id", "selection_id", "command_id")}
     reply.update(revision=state["revision"], affected_ids=[item] if changed else [])
-    state["receipts"][key] = (command, reply)
+    state["receipts"][key] = deepcopy((command, reply))
     return reply
 
 
 def route(event, view):
+    if not matches(event, DEFS["Change"]):
+        return "ignore"
     if any(event[k] != view[k] for k in ("project_id", "selection_id", "session_id")):
         return "ignore"
     if event["revision"] <= view["revision"]:
@@ -100,12 +137,8 @@ class ContractChecks(unittest.TestCase):
                 cmd, reply = EXAMPLES[name]["command"], EXAMPLES[name]["reply"]
                 for value, definition in ((cmd, kind), (reply, "Receipt")):
                     self.assertTrue(matches(value, SCHEMA) and matches(value, DEFS[definition]))
-                for key in ("schema", "project_id", "selection_id", "command_id"):
-                    self.assertEqual(reply[key], cmd[key])
                 self.assertEqual(cmd["schema"], CASES[name]["version"])
-                self.assertEqual(reply["revision"], cmd["expected_revision"] + 1)
-                self.assertEqual("slot_ids" in reply, name == "S2")
-                self.assertEqual("reservation" in reply, name == "S3")
+                self.assertTrue(valid_receipt(cmd, reply))
 
     def test_invalid_messages(self):
         for name, example in EXAMPLES.items():
@@ -122,6 +155,31 @@ class ContractChecks(unittest.TestCase):
         for code in ("source_unavailable", "unsupported_schema"):
             self.assertTrue(matches({"schema": 1, "error": code}, SCHEMA))
         self.assertFalse(matches({"schema": 1, "error": "unknown"}, SCHEMA))
+
+    def test_receipt_and_conflict_shapes(self):
+        both = dict(EXAMPLES["S3"]["reply"], slot_ids=["C1"])
+        with self.subTest(case="mixed receipt"):
+            self.assertFalse(matches(both, SCHEMA))
+        with self.subTest(case="missing revision"):
+            self.assertFalse(matches({"schema": 1, "error": "revision_conflict"}, SCHEMA))
+
+    def test_receipt_binding(self):
+        for name, example in EXAMPLES.items():
+            cmd, reply = example["command"], example["reply"]
+            with self.subTest(scenario=name):
+                if name == "S2":
+                    self.assertFalse(valid_receipt(cmd, dict(reply, slot_ids=[])))
+                for key in ("project_id", "selection_id", "command_id"):
+                    self.assertFalse(valid_receipt(cmd, {**reply, key: "other"}))
+                for patch in ({"affected_ids": ["other"]}, {"affected_ids": []},
+                              {"revision": reply["revision"] + 1}):
+                    self.assertFalse(valid_receipt(cmd, {**reply, **patch}))
+                for key in ("slot_ids", "reservation"):
+                    if key in reply:
+                        self.assertFalse(valid_receipt(cmd, {k: v for k, v in reply.items() if k != key}))
+                    else:
+                        value = ["C1"] if key == "slot_ids" else {"amount": 40, "unit": "test-credit"}
+                        self.assertFalse(valid_receipt(cmd, {**reply, key: value}))
 
     def test_s1_fragments(self):
         a, b = EXAMPLES["S1"]["fragments"]
@@ -175,6 +233,44 @@ class ContractChecks(unittest.TestCase):
         self.assertEqual(state["revision"], 17)
         self.assertEqual(state["selections"], original["selections"])
         self.assertEqual(apply_move(state, cmd), result)
+
+    def test_s1_revision_limit(self):
+        maximum = 2**53 - 1
+        state = dict(project_id="city", selections={"teaser": {"06": "candidates"}},
+                     revision=maximum - 1, receipts={})
+        cmd = dict(EXAMPLES["S1"]["command"], expected_revision=maximum - 1)
+        committed = apply_move(state, cmd)
+        self.assertEqual(committed["revision"], maximum)
+        before = json.dumps(state)
+        change = dict(cmd, command_id="next", expected_revision=maximum, target_ribbon_id="material")
+        rejection = apply_move(state, change)
+        self.assertEqual(json.dumps(state), before)
+        self.assertTrue(matches(rejection, DEFS["Rejection"]))
+        self.assertEqual(rejection["error"], "revision_exhausted")
+        self.assertEqual(apply_move(state, cmd), committed)
+        noop = dict(cmd, command_id="noop", expected_revision=maximum)
+        self.assertTrue(valid_receipt(noop, apply_move(state, noop)))
+
+    def test_s1_receipts_are_snapshots(self):
+        state = dict(project_id="city", selections={"teaser": {"06": "candidates"}},
+                     revision=17, receipts={})
+        cmd = EXAMPLES["S1"]["command"]
+        caller_command = cmd.copy()
+        receipt = apply_move(state, caller_command)
+        caller_command["item_id"] = "other"
+        receipt["affected_ids"].clear()
+        replay = apply_move(state, cmd)
+        self.assertEqual(replay, EXAMPLES["S1"]["reply"])
+        replay["affected_ids"].clear()
+        self.assertEqual(apply_move(state, cmd), EXAMPLES["S1"]["reply"])
+
+    def test_malformed_events(self):
+        event = EXAMPLES["S1"]["event"]
+        view = dict(project_id="city", selection_id="teaser", session_id="view-1", revision=17)
+        for malformed in (dict(event, schema=2), dict(event, revision="18"),
+                          {k: v for k, v in event.items() if k != "session_id"}, None):
+            with self.subTest(event=malformed):
+                self.assertEqual(route(malformed, view), "ignore")
 
     def test_event_routing(self):
         event, reply = EXAMPLES["S1"]["event"], EXAMPLES["S1"]["reply"]

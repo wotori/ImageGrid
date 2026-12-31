@@ -70,6 +70,7 @@
     },
     "Receipt": {
       "type": "object",
+      "not": {"required": ["slot_ids", "reservation"]},
       "required": ["schema", "project_id", "selection_id", "command_id", "revision", "affected_ids"],
       "additionalProperties": false,
       "properties": {
@@ -93,13 +94,15 @@
     },
     "Rejection": {
       "type": "object",
+      "if": {"properties": {"error": {"const": "revision_conflict"}}},
+      "then": {"required": ["revision"]},
       "required": ["schema", "error"],
       "additionalProperties": false,
       "properties": {
         "schema": {"const": 1},
         "command_id": {"$ref": "#/$defs/Id"},
         "revision": {"$ref": "#/$defs/Counter"},
-        "error": {"enum": ["unsupported_schema", "invalid_command", "wrong_context", "command_id_conflict", "revision_conflict", "source_unavailable", "approval_invalid", "over_budget"]}
+        "error": {"enum": ["unsupported_schema", "invalid_command", "wrong_context", "command_id_conflict", "revision_conflict", "revision_exhausted", "source_unavailable", "approval_invalid", "over_budget"]}
       }
     },
     "Change": {
