@@ -43,7 +43,9 @@ impl Classic {
         let c = g.as_mut().filter(|v| v.key == key).ok_or(STALE)?;
         c.approved = None;
         let s = c.index.read(date).map_err(|msg| {
-            if msg.starts_with("Unfinished") {
+            if msg.starts_with("Decoder temporarily") {
+                "Не удалось закончить проверку фотографий. Повторите выбор снимка."
+            } else if msg.starts_with("Unfinished") {
                 "Запись снимка прервалась."
             } else if msg.contains("version") {
                 "Поддерживаются только архивы Classic 3.1."

@@ -248,7 +248,7 @@ fn parse_view(mut data: Map<String, Value>, warnings: &mut Set<String>) -> Resul
     for (key, tag) in [("marked", "marked"), ("bookmarked", "bookmark")] {
         if let Some(mut raw) = data.remove(key) {
             if key == "bookmarked" {
-                raw = raw[0].take()
+                raw = raw.get_mut(0).ok_or("Invalid bookmark list")?.take()
             }
             let values: Vec<String> = serde_json::from_value(raw).map_err(|_| "Invalid marks")?;
             v.tags.entry(tag.into()).or_default().extend(values)
@@ -345,6 +345,9 @@ impl Index {
         Err("Unsafe or empty original path".into())
     }
     pub fn original(&self, photo: &Photo) -> Result<Vec<u8>> {
+        if photo.digest.is_none() {
+            return Err("Missing original".into());
+        }
         let bytes = self.file(&photo.path)?;
         if Some(&hash(&bytes)) != photo.digest.as_ref() {
             return Err("Original changed after preview".into());
@@ -392,11 +395,21 @@ impl Index {
                     warnings.insert(format!("images.{key}"));
                 }
             }
-            let digest = self.file(&path).ok().and_then(|b| {
-                let format = decode::format(&b).ok()?;
-                let hash = hash(&b);
-                decode::decode(b.into(), format).ok().map(|_| hash)
-            });
+            let digest = match self.file(&path) {
+                Ok(bytes) if let Ok(format) = decode::format(&bytes) => {
+                    let digest = hash(&bytes);
+                    match decode::decode(bytes.into(), format) {
+                        Ok(_) => Some(digest),
+                        Err(decode::Error::Busy | decode::Error::Timeout) => {
+                            return Err(
+                                "Decoder temporarily unavailable. Retry this snapshot".into()
+                            );
+                        }
+                        Err(_) => None,
+                    }
+                }
+                _ => None,
+            };
             if digest.is_none() {
                 missing.push(gid.clone())
             }

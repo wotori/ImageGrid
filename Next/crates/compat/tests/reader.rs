@@ -111,3 +111,18 @@ fn never_follows_external_paths() {
         assert!(idx.original(&s.images["B"]).is_err());
     }
 }
+
+#[test]
+fn malformed_bookmarks_are_recoverable_without_panicking() {
+    let tmp = temp();
+    let dir = tmp.path().join(".ImageGrid");
+    let index = Index::open(&dir).unwrap();
+    for bad in ["[]", "null", "{}", "[false]"] {
+        fs::write(dir.join(format!("{END}-bookmarked.json")), bad).unwrap();
+        assert!(index.read(END).is_err());
+        assert_eq!(
+            index.read("20261231080000101").unwrap().tags["main"]["bookmark"],
+            ["E"]
+        );
+    }
+}
