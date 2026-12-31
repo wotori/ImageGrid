@@ -10,6 +10,7 @@ import {
 	message,
 	type State,
 	type Book,
+	type Draft,
 	type Model,
 	type NodeInfo,
 	type Tile,
@@ -185,21 +186,24 @@ export function Studio({
 			}
 		})
 	}
-	function branch(source: NodeInfo) {
+	function addDraft(next: Draft) {
 		const b = state!.book
 		if (b.drafts.length >= 64) {
 			setError('В проекте уже есть 64 черновика.')
 			return
 		}
-		const base = source.run?.snapshot.draft ?? current(b)
-		const next = cloneDraft(base, 'Ветка · ' + source.graph.nodes[0].title)
-		next.refs = next.pins.includes('refs')
-			? next.refs.map((r) => ({ ...r, project: view.project }))
-			: [refFor(source.graph.nodes[0], 'основа')]
+		// Archived snapshots retain the origin ID. A new draft belongs here.
+		next.refs = next.refs.map((r) => ({ ...r, project: view.project }))
 		change({ ...b, active: next.id, drafts: [...b.drafts, next] })
 		setHistory(false)
-		select(source.graph.nodes[0].item)
 		if (pane.current) pane.current.scrollTop = 0
+	}
+	function branch(source: NodeInfo) {
+		const base = source.run?.snapshot.draft ?? current(state!.book)
+		const next = cloneDraft(base, 'Ветка · ' + source.graph.nodes[0].title)
+		if (!next.pins.includes('refs')) next.refs = [refFor(source.graph.nodes[0], 'основа')]
+		addDraft(next)
+		select(source.graph.nodes[0].item)
 	}
 	const review = () =>
 		void locked(async () => {
@@ -391,8 +395,23 @@ export function Studio({
 					{run ? (
 						<>
 							<div className="spread">
-								Серия {run.label} · B{run.snapshot.brief.id}{' '}
-								{run.historical ? '· архив' : ''}
+								<span>
+									Серия {run.label} · B{run.snapshot.brief.id}{' '}
+									{run.historical ? '· архив' : ''}
+								</span>
+								<button
+									disabled={!state || busy || failed || !!plan}
+									onClick={() =>
+										addDraft(
+											cloneDraft(
+												run.snapshot.draft,
+												'Копия серии ' + run.label,
+											),
+										)
+									}
+								>
+									Скопировать запрос
+								</button>
 							</div>
 							<div className="studio-strip">
 								{run.slots.map((slot) => (

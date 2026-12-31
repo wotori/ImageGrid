@@ -4,7 +4,9 @@ import { createInterface } from 'node:readline'
 import { mkdtempSync, rmSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-const scenario = JSON.parse(readFileSync('../../tests/scenarios/S2.json', 'utf8'))
+const scenario: typeof import('../../../tests/scenarios/S2.json') = JSON.parse(
+	readFileSync('../../tests/scenarios/S2.json', 'utf8'),
+)
 
 function build(cwd: string, kind: string, name: string) {
 	const log = execFileSync(
@@ -18,8 +20,17 @@ function build(cwd: string, kind: string, name: string) {
 		.map((line) => JSON.parse(line))
 		.find((x) => x.executable).executable as string
 }
+function offline(binary: string, ...args: string[]): [string, string[]] {
+	if (!process.env.IG_S2_NO_NETWORK) return [binary, args]
+	if (process.platform !== 'darwin')
+		throw Error('IG_S2_NO_NETWORK requires sandbox-exec on macOS')
+	return [
+		'/usr/bin/sandbox-exec',
+		['-p', '(version 1)(allow default)(deny network*)', binary, ...args],
+	]
+}
 function start(binary: string, dir: string) {
-	const child = spawn(binary, [dir], { stdio: ['pipe', 'pipe', 'inherit'] })
+	const child = spawn(...offline(binary, dir), { stdio: ['pipe', 'pipe', 'inherit'] })
 	const waiting: ((result: any) => void)[] = []
 	const lines = createInterface({ input: child.stdout })
 	lines.on('line', (line) => waiting.shift()!(JSON.parse(line)))
@@ -49,7 +60,7 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 	const input = join(tmp, 'input')
 	execFileSync('python3', ['../../tests/fixtures/generate.py', input])
 	const ig = (...args: string[]) =>
-		JSON.parse(execFileSync(cli, ['--json', ...args], { encoding: 'utf8' }))
+		JSON.parse(execFileSync(...offline(cli, '--json', ...args), { encoding: 'utf8' }))
 	ig('project', 'create', project, 'harbor', scenario.project)
 	const ids = ig('import', project, 'seed', join(input, 'posters')).added
 	const selection = scenario.expected.outputSelection
@@ -194,6 +205,16 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 		await click('Начать ветку отсюда')
 		await stable()
 		await expect(label('Серия').locator('option:checked')).toHaveText('Серия C')
+		await expect(label('Черновик').locator('option:checked')).toHaveText('Ветка · 07.png')
+		await expect(label('Роль 1')).toHaveValue('основа')
+		await page.getByText('Шаблоны и название', { exact: true }).click()
+		await click('Сохранить шаблон')
+		await click('Из шаблона 1 · Ветка · 07.png')
+		await expect(label('Черновик').locator('option:checked')).toHaveText('Эскиз 3')
+		await label('Что изменить').fill('Отдельный замысел')
+		await label('Черновик').selectOption({ label: 'Эскиз 1' })
+		await expect(label('Что изменить')).toHaveValue(scenario.runs[2].promptBlocks[2])
+		await stable()
 		await click('← К отбору')
 		await expect(page.locator('.card[aria-pressed=true]')).toContainText('A2')
 		await click('Кандидаты')
@@ -222,7 +243,7 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 		)
 		const final = ig('show', project, selection).ribbons.final
 		expect(final).toEqual([items[20].id])
-		expect(arrivals).toEqual(scenario.runs.map((r: any) => r.arrival))
+		expect(arrivals).toEqual(scenario.runs.map((r) => r.arrival))
 		const working = ig('show', project, 'working')
 		expect(working.ribbons.final).toEqual([])
 		expect(working.ribbons.candidates).toEqual([items[13].id])
@@ -277,6 +298,13 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 		await click('← Вернуться к лентам')
 		await label('Серия').selectOption({ label: 'Серия A' })
 		await expect(page.getByText('Серия A · B1 · архив')).toBeVisible()
+		await click('Скопировать запрос')
+		await stable()
+		await expect(label('Черновик').locator('option:checked')).toHaveText('Копия серии A')
+		await expect(label('Роль 1')).toHaveValue('основа')
+		await click('Проверить запрос')
+		await expect(page.locator('.review pre')).toHaveText(scenario.runs[0].prompt)
+		await click('К черновику')
 		const restored = join(tmp, 'restored')
 		expect(ig('items', restored).items).toEqual(items)
 		const workingAgain = ig('show', restored, 'working')
@@ -289,12 +317,27 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 			JSON.parse(readFileSync(join(archive, 'manifest.json'), 'utf8')).objects,
 		)
 		const recovered = JSON.parse(readFileSync(join(tmp, 'again', 'history.json'), 'utf8'))
+		const copy = recovered.studio.book.drafts.at(-1)
+		const original = data.runs[0].snapshot.draft
+		expect(copy.id).not.toBe(original.id)
+		expect(copy.refs[0].project).not.toBe(original.refs[0].project)
+		expect(copy).toEqual({
+			...original,
+			id: copy.id,
+			title: 'Копия серии A',
+			refs: [{ ...original.refs[0], project: copy.refs[0].project }],
+		})
 		expect(recovered.runs).toEqual(data.runs)
 		expect(recovered.events).toEqual(data.events)
 		expect(recovered.studio.briefs).toEqual(data.studio.briefs)
 		expect(calls.filter((c) => c === 'launch')).toHaveLength(3)
 		expect(outside).toEqual([])
 		expect(ig('verify', project).unreferenced).toEqual([])
+		console.log(
+			execFileSync('python3', ['../../tests/e2e/s2/check.py', tmp], {
+				encoding: 'utf8',
+			}).trim(),
+		)
 		if (process.env.IG_S2_TEST_ROOT) console.log('S2 retained in ' + tmp)
 	} finally {
 		await native.close()

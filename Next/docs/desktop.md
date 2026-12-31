@@ -103,8 +103,45 @@ An existing child is never replaced. Cancellation is cooperative while staging
 and verifying the data. Once the final rename starts it cannot be recalled.
 See [delivery and private copies](export.md) for the corresponding CLI commands.
 
+## Visual projects
+
+![A selected poster with two references in the visual project editor](qa/m2-studio.png)
+
+1. Create a local project and import a few JPEG or PNG files. The temporary
+   browser examples are for selection only. In the native app, select an image,
+   then **Визуальный проект**. The first draft starts with four variants.
+2. Enter a task under **Бриф** and click **Сохранить версию B1**. The editor
+   binds the first version to the draft. Later versions are opt-in. Preview
+   what changes before switching. Unlock a pinned field before changing it.
+3. Choose **+ Взять выбранную работу** and set its role. Add a second reference
+   if needed. Clear **Вложить PNG** to record an idea without an attachment.
+   **Что сохранить** stays private. **Что изменить** contributes to the prompt.
+   A separate confirmation can copy a decision into the working brief.
+4. Choose **Проверить запрос**. Inspect the text, variant count and attachments.
+   Only **Создать демо-серию** starts a series. The simulator always uses
+   the same four sample images regardless of the text. No external model runs.
+5. The series menu shows slots in number order. Select a result and open
+   **История** to follow a role to a parent. Pin an image to compare two
+   branches at the same scale. **Начать ветку отсюда** creates a new draft.
+   Existing pinned references carry over. Choose **Скопировать запрос** next
+   to the series label to duplicate the complete original request, including
+   its reference order and original brief. This starts no jobs. **Показать в отборе** returns to the
+   board with the selected item focused. Use **Финал** to promote it.
+6. Use **Экспорт… → Финал** with PNG for delivery. **История проекта** contains
+   private source material and a trace from the focused card. Restore it from
+   **Восстановить историю…** on the home screen. Prior jobs stay read-only.
+
+Wait for **На диске** before quitting the application. Returning to the board
+waits for pending saves. On an error, keep the editor open to recover text.
+Reopen an interrupted series from its menu. An unresolved submission is never
+automatically retried.
+
+## Verification
+
 Run `npm run e2e` with Google Chrome installed. The Playwright flows exercise the
-browser examples and a simulated delayed native reply. Run `cargo test --locked` in
+browser examples and a simulated delayed native reply. The [S2 test](qa/M2.md)
+also builds the CLI and the native test bridge using the offline Cargo cache.
+It requires Python 3 and the desktop build prerequisites. Run `cargo test --locked` in
 `src-tauri` for the native adapter, project switching, preview and recovery tests.
 On macOS build a local application bundle without publishing it using
 `npm run tauri build -- --bundles app --config '{"bundle":{"active":true}}'`.

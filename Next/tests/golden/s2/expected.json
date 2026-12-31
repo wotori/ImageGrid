@@ -1,0 +1,11 @@
+{
+  "objects": 16,
+  "slotEvents": ["draft", "quoted", "confirmed", "sending", "accepted", "running", "downloading", "ready"],
+  "slotDigests": [
+    "ac6b444b63b684dbdedcf2257e01ea4fa86a40bc9742d5929e17efad25d3c3a2",
+    "4a0f563062fc3831427fbe6d9a1d70c285d11b7ca25514389a435fcca7137021",
+    "d7bca96ab0e4c321905fa22cc12c24c8cc47a8a51b68f21ea913bdd795eaec71",
+    "2357f6be580f73a3f31a85173915adfb29d9737786bc9b5198f86617fc883b3b"
+  ],
+  "annotation": "Из A2 взяли палитру."
+}

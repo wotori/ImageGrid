@@ -87,7 +87,7 @@ dialog.studio[open] {
 .studio aside {
 	background: #202125;
 	border-left: 1px solid var(--line);
-	padding: 12px 18px 32px;
+	padding: 12px 18px 14px;
 }
 .studio .still {
 	height: clamp(170px, 42vh, 610px);
@@ -242,7 +242,7 @@ dialog.studio[open] {
 .studio aside > fieldset > .primary.full {
 	position: sticky;
 	bottom: 0;
-	box-shadow: 0 10px 0 12px #202125;
+	box-shadow: 0 0 0 16px #202125;
 }
 .studio aside {
 	scroll-padding-bottom: 72px;
