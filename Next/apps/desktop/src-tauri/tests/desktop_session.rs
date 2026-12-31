@@ -138,3 +138,34 @@ fn active_selection_name_and_focus_survive_reopening() {
     assert_eq!(v.cards[5].ribbon, "final");
     assert!(v.selections.iter().any(|s| s.name == "Screen"));
 }
+
+#[test]
+fn filtered_board_preserves_focus_order_and_source_neighbors() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes");
+    init(&path);
+    let ws = Workspace::default();
+    let key = ws.open(&path, false).unwrap().session;
+    send(&ws, &key, json!({"op":"focus","revision":2,"item":"06"})).unwrap();
+    for (i, id) in ["02", "06", "09"].iter().enumerate() {
+        let mut cmd = movement(id, 2 + i as u64, "final");
+        cmd["edit"]["item"] = json!(id);
+        send(&ws, &key, cmd).unwrap();
+    }
+    send(&ws,&key,json!({"op":"edit","id":"order","revision":5,"edit":{"op":"reposition","item":"09","index":0}})).unwrap();
+    send(&ws,&key,json!({"op":"edit","id":"note","revision":6,"edit":{"op":"annotate","item":"06","value":{"tags":["rain"]}}})).unwrap();
+    ws.close(&key);
+    let key = ws.open(&path, false).unwrap().session;
+    let read = |tag: &str| {
+        ws.request(serde_json::from_value(json!({"session":key,"offset":0,"selection":"teaser","action":{"op":"state"},"options":{"tag":tag,"presentation":true}})).unwrap()).unwrap().view
+    };
+    assert_eq!(read("snow").focus, None);
+    let subset = read("rain");
+    assert_eq!(subset.cards.len(), 1);
+    assert!(subset.cards[0].note.as_ref().unwrap().tags.contains("rain"));
+    let full = read("");
+    assert_eq!(full.focus.as_deref(), Some("06"));
+    let b = full.board.unwrap();
+    assert_eq!(b.source, [Some("05".into()), Some("07".into())]);
+    assert_eq!(b.lanes[2].ids, ["09", "02", "06"]);
+}

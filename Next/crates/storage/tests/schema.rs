@@ -268,3 +268,35 @@ fn occupied_backup_destination_prevents_upgrade_and_is_preserved() {
     assert_eq!(fs::read(&dest).unwrap(), b"previous backup");
     assert_eq!(fs::read(root.join(DATABASE)).unwrap(), before);
 }
+
+#[test]
+fn legacy_notes_and_selection_survive_the_presentation_upgrade() {
+    let dir = Temp::new();
+    let db = dir.v1();
+    for sql in [
+        include_str!("../migrations/002_selections.sql"),
+        include_str!("../migrations/003_originals.sql"),
+        include_str!("../migrations/004_session.sql"),
+        include_str!("../migrations/005_import.sql"),
+    ] {
+        db.execute_batch(sql).unwrap();
+    }
+    db.execute_batch(
+        "BEGIN; INSERT INTO selections VALUES('a','main','A','material',NULL);
+    INSERT INTO ribbons VALUES('a','material','Material',0); COMMIT;",
+    )
+    .unwrap();
+    drop(db);
+    let read = Project::open(&dir.root(), Access::ReadOnly).unwrap();
+    assert!(read.snapshot("a").is_ok());
+    assert_eq!(read.metadata().unwrap().schema, 5);
+    drop(read);
+    let upgraded = Project::open(&dir.root(), Access::ReadWrite).unwrap();
+    assert_eq!(upgraded.metadata().unwrap().schema, SCHEMA);
+    assert!(upgraded.backup_path().unwrap().is_file());
+    assert!(upgraded.snapshot("a").is_ok());
+    let note: imagegrid_core::selection::Annotation =
+        serde_json::from_str(r#"{"comment":"old","bookmarked":true,"tags":[]}"#).unwrap();
+    assert_eq!(note.comment, "old");
+    assert_eq!(note.reference, "");
+}

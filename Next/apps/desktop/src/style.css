@@ -528,3 +528,24 @@ dialog .actions {
 	max-width: 100%;
 	overflow-wrap: anywhere;
 }
+
+.filter {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.filter input {
+	width: 148px;
+	margin: 0;
+	padding: 7px 10px;
+}
+.tags {
+	color: var(--accent);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 36ch;
+}
+dialog textarea {
+	resize: vertical;
+}

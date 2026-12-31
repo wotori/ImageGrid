@@ -42,6 +42,25 @@ Card 06 spans [26000,32000) ms. After promotion its neighbors are
 The film still has all 12 cards in material. Undo restores 06 to candidates and leaves
 02 and 09 in final. Redo restores 02, 06, 09. The original source order never changes.
 
+## Private annotations and presentation
+
+After the interview example, try these edits on the teaser.
+
+```sh
+"$ig" annotate city teaser 06 '{"tags":["pause"],"bookmarked":true,"comment":"Hold","reference":"Still 4"}'
+"$ig" filter city teaser pause
+"$ig" order city teaser final 09 02 06
+"$ig" show city teaser
+"$ig" export city teaser final ordered --presentation
+```
+
+Annotate replaces the private fields on one item in one selection. An empty
+object clears them. Filter uses an exact tag and never changes membership.
+Order requires every current member exactly once. Subsequent arrivals append.
+Show returns private annotations, source-ordered ribbons and presentation
+order. Delivery uses source order by default. Both edits support undo, redo
+and the same retry prefix as move.
+
 ## Command reference
 
 Use `imagegrid-next --help` for syntax. Persistent commands print one JSON value on stdout.

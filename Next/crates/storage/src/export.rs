@@ -93,11 +93,26 @@ impl Project {
         dest: &Path,
         originals: bool,
     ) -> Result<Value, Error> {
+        self.export_ordered(selection, ribbon, dest, originals, false)
+    }
+    pub fn export_ordered(
+        &self,
+        selection: &str,
+        ribbon: &str,
+        dest: &Path,
+        originals: bool,
+        presentation: bool,
+    ) -> Result<Value, Error> {
         let tx = self.db.unchecked_transaction()?;
         let meta = metadata(&tx)?;
         let s = session::load(&tx, &meta.id, selection)?;
-        let members = s.items(&RibbonId::new(ribbon)?)?;
-        if members.len() == 0 {
+        let ribbon = RibbonId::new(ribbon)?;
+        let members = if presentation {
+            s.presentation(&ribbon)?
+        } else {
+            s.items(&ribbon)?.cloned().collect()
+        };
+        if members.is_empty() {
             return Err(Error::InvalidInput("Ribbon is empty".into()));
         }
         stage(dest, |folder| {
@@ -108,7 +123,7 @@ impl Project {
                 "SELECT i.source_id,i.start_ms,i.end_ms,d.title,d.body
                 FROM items i JOIN item_details d ON d.item_id=i.id WHERE i.id=?1",
             )?;
-            for item in members {
+            for item in &members {
                 let pos = s.sequence().position(item).ok_or(Error::InvalidProject)? + 1;
                 let mut query = details.query([item.as_str()])?;
                 let row = query.next()?.ok_or(Error::InvalidProject)?;
@@ -200,6 +215,7 @@ impl Project {
                 "ribbons",
                 "placements",
                 "annotations",
+                "presentation",
                 "active_view",
                 "command_receipts",
                 "selection_history",

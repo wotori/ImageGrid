@@ -11,6 +11,8 @@ pub const PAGE: i64 = 60;
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Card {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<imagegrid_core::selection::Annotation>,
     pub id: String,
     pub ribbon: String,
     pub title: String,
@@ -91,6 +93,7 @@ impl Project {
             query
                 .query_map(params![selection, PAGE, offset], |r| {
                     Ok(Card {
+                        note: None,
                         id: r.get(0)?,
                         ribbon: r.get(1)?,
                         title: r.get(2)?,

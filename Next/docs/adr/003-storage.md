@@ -102,3 +102,9 @@ budget. The shared decoder checks output size before decoding. The caller stops 
 after ten seconds. An overdue thread keeps one of four slots until it exits. The wait limit leaves
 the worker running in the same process and does not cap total memory. Filesystem reads
 are synchronous. Use stable local inputs during import.
+
+[Schema 6](../../crates/storage/migrations/006_presentation.sql) stores a per-ribbon
+presentation prefix. Items imported later follow it in source order. The prefix and its
+history are updated in the same transaction as placement changes. Old annotations
+deserialize with an empty reference note. Read-only schema 5 projects keep source
+order. A writable open creates a verified backup before migration.

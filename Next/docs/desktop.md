@@ -51,6 +51,16 @@ The native picker remembers the last project path, ID and title in the user's
 local app configuration (recent.json). **Продолжить** checks its identity before
 opening it. Focus and active selection live inside each project.
 
+Use **Заметки и теги** to set a bookmark, comma-separated tags, a comment
+and a reference note for the selected item in this selection. Search for an
+exact tag. Clearing an empty result restores the saved focus. A source step
+leaves the filter to show the actual neighbor.
+
+Enable **Порядок показа** to see a saved order. With the filter cleared,
+**В начало**, **Раньше** and **Позже** reposition the current card. Switching
+back to source order preserves the arrangement. Undo and redo include notes
+and reordering. The [CLI](cli.md) can assign a whole ribbon at once.
+
 Each opening has a fresh native session. No web request accepts a local path.
 Rust rejects closed sessions and returns a fresh window on revision conflict. The
 client checks session, project, revision and request order before replacing a view.

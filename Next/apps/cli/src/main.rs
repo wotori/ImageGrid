@@ -1,3 +1,4 @@
+mod annotations;
 mod demo;
 mod export;
 mod local;
@@ -21,16 +22,19 @@ Usage: imagegrid-next [--help | --version | demo [ID] | review [actions...] | pr
   selection list DIR               List selections and saved focus
   focus DIR SELECTION [ITEM]       Switch selection or focus an item
   show DIR SELECTION               Inspect ribbon membership and order
+  annotate DIR SELECTION ITEM JSON Replace private tags, bookmark and notes
+  order DIR SELECTION RIBBON ID... Set presentation order for a complete ribbon
+  filter DIR SELECTION TAG         Show only matching cards
   neighbors DIR SELECTION ITEM     Compare ribbon and source neighbors
   move DIR SELECTION RIBBON ID...  Move one or more items as one edit
   undo DIR SELECTION               Reverse the last edit in that selection
   redo DIR SELECTION               Reapply the last undone edit
-  export DIR SELECTION RIBBON DEST [--originals]  Deliver the selected items
+  export DIR SELECTION RIBBON DEST [--originals] [--presentation]  Deliver the selected items
   portable DIR DEST                Copy the private project into a new instance
   verify DIR                       Check originals and report unfinished files
 
   Local commands print JSON. Prefix project commands with --json for JSON.
-  Prefix move, undo or redo with --id TOKEN --revision REV for a retryable edit.
+  Prefix move, annotate, order, undo or redo with --id TOKEN --revision REV for a retryable edit.
   Use material, candidates or final as RIBBON. See docs/cli.md.
   -h, --help       Show this help
   -V, --version    Show the version";

@@ -30,6 +30,8 @@ pub struct Request {
     pub session: String,
     pub selection: Option<String>,
     pub offset: u32,
+    #[serde(default)]
+    pub options: imagegrid_storage::board::DisplayOptions,
     pub action: Action,
 }
 #[derive(Deserialize)]
@@ -59,7 +61,18 @@ pub enum Action {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
-    Move { item: ItemId, target: RibbonId },
+    Move {
+        item: ItemId,
+        target: RibbonId,
+    },
+    Annotate {
+        item: ItemId,
+        value: imagegrid_core::selection::Annotation,
+    },
+    Reposition {
+        item: ItemId,
+        index: usize,
+    },
     Undo,
     Redo,
 }
@@ -201,6 +214,8 @@ impl Workspace {
                             items: vec![item],
                             target,
                         },
+                        Edit::Annotate { item, value } => Operation::Annotate { item, value },
+                        Edit::Reposition { item, index } => Operation::Reposition { item, index },
                         Edit::Undo => Operation::Undo,
                         Edit::Redo => Operation::Redo,
                     };
@@ -232,7 +247,7 @@ impl Workspace {
                 p.window(selection.as_deref(), req.offset.into())?
             } else {
                 let mut index = session.index.lock().map_err(|_| Error::InvalidProject)?;
-                p.board(&mut index, selection.as_deref())?
+                p.display(&mut index, selection.as_deref(), &req.options)?
             };
             Ok(Reply {
                 session: req.session,

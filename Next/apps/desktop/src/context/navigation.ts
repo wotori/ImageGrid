@@ -19,7 +19,13 @@ export function localBoard(view: View): Board {
 		source: [cards[i - 1]?.id ?? null, cards[i + 1]?.id ?? null],
 		position: i < 0 ? null : i + 1,
 		lanes: ribbons.map((ribbon) => {
-			const ids = cards.filter((c) => c.ribbon === ribbon).map((c) => c.id)
+			const visible = cards.filter(
+				(c) =>
+					c.ribbon === ribbon &&
+					(!view.options?.tag || c.note?.tags.includes(view.options.tag)),
+			)
+			if (view.options?.presentation) visible.sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
+			const ids = visible.map((c) => c.id)
 			return {
 				ribbon,
 				ids,

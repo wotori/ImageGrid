@@ -11,6 +11,7 @@ pub enum SelectionError {
     MissingItem(ItemId),
     DuplicateSelection(SelectionId),
     EmptyName,
+    InvalidOrder,
 }
 
 #[derive(Clone, Debug)]
@@ -21,7 +22,9 @@ pub struct Ribbon {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default, deny_unknown_fields))]
 pub struct Annotation {
+    pub reference: String,
     pub tags: BTreeSet<String>,
     pub bookmarked: bool,
     pub comment: String,
@@ -45,6 +48,7 @@ pub struct Selection {
     members: Vec<BTreeSet<usize>>,
     focus: Option<usize>,
     annotations: HashMap<usize, Annotation>,
+    pub(crate) orders: HashMap<RibbonId, Vec<ItemId>>,
 }
 
 impl Selection {
@@ -79,6 +83,7 @@ impl Selection {
             members,
             focus: (count > 0).then_some(0),
             annotations: HashMap::new(),
+            orders: HashMap::new(),
         })
     }
 
@@ -95,6 +100,7 @@ impl Selection {
             members: self.members.clone(),
             focus: self.focus,
             annotations: self.annotations.clone(),
+            orders: self.orders.clone(),
         })
     }
 
@@ -164,7 +170,29 @@ impl Selection {
     pub fn move_to(&mut self, item: &ItemId, target: &RibbonId) -> Result<bool, SelectionError> {
         let position = self.item_index(item)?;
         let destination = self.ribbon_index(target)?;
+        let previous = self.placement[position];
+        if previous == destination {
+            return Ok(false);
+        }
+        if let Some(prefix) = self.orders.get_mut(&self.ribbons[previous].id) {
+            prefix.retain(|id| id != item);
+        }
+        if self.orders.contains_key(target) {
+            let mut ids = self.presentation(target)?;
+            ids.push(item.clone());
+            self.orders.insert(target.clone(), ids);
+        }
         Ok(self.place(position, destination))
+    }
+
+    // Command batches carry explicit order deltas, including their inverse.
+    pub(crate) fn apply_placement(
+        &mut self,
+        item: &ItemId,
+        target: &RibbonId,
+    ) -> Result<(), SelectionError> {
+        self.place(self.item_index(item)?, self.ribbon_index(target)?);
+        Ok(())
     }
 
     /// At a boundary, a step leaves both placement and focus unchanged.
@@ -176,7 +204,7 @@ impl Selection {
             Direction::Down if current > 0 => current - 1,
             _ => return Ok(false),
         };
-        Ok(self.place(position, destination))
+        self.move_to(item, &self.ribbons[destination].id.clone())
     }
 
     fn place(&mut self, position: usize, destination: usize) -> bool {

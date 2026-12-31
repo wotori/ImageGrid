@@ -5,7 +5,7 @@ use std::{ffi::OsString, path::Path};
 pub fn run(args: &[OsString]) -> Result<Value, Error> {
     let invalid = || {
         Error::InvalidInput(
-            "Expected export DIR SELECTION RIBBON DEST [--originals] or portable DIR DEST".into(),
+            "Expected export DIR SELECTION RIBBON DEST [--originals] [--presentation] or portable DIR DEST".into(),
         )
     };
     match args {
@@ -14,13 +14,17 @@ pub fn run(args: &[OsString]) -> Result<Value, Error> {
         }
         [op, dir, sel, ribbon, dest, rest @ ..]
             if op == "export"
-                && (rest.is_empty() || matches!(rest,[flag] if flag=="--originals")) =>
+                && rest
+                    .iter()
+                    .all(|f| f == "--originals" || f == "--presentation")
+                && rest.iter().collect::<std::collections::HashSet<_>>().len() == rest.len() =>
         {
-            Project::open(Path::new(dir), Access::ReadOnly)?.export_ribbon(
+            Project::open(Path::new(dir), Access::ReadOnly)?.export_ordered(
                 sel.to_str().ok_or_else(invalid)?,
                 ribbon.to_str().ok_or_else(invalid)?,
                 Path::new(dest),
-                !rest.is_empty(),
+                rest.iter().any(|f| f == "--originals"),
+                rest.iter().any(|f| f == "--presentation"),
             )
         }
         _ => Err(invalid()),

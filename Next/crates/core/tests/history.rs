@@ -94,6 +94,7 @@ fn one_hundred_gestures_round_trip_including_base_notes_and_focus() {
                     tags: [format!("tag-{i}")].into(),
                     bookmarked: target == "final",
                     comment: format!("note {i}"),
+                    reference: String::new(),
                 },
             },
             2 => Operation::SetBase(ribbon(target)),

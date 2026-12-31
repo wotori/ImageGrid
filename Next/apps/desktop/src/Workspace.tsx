@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react'
+import { Annotations } from './annotations/Annotations'
+import { defaults, type Options } from './bridge/client'
 import { Selections } from './selections/Selections'
 import { Inputs } from './import/Inputs'
 
@@ -36,10 +38,17 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 		}
 	}
 	const [isolated, setIsolated] = useState(false)
-	const [failed, setFailed] = useState<[Action, string | null, number] | null>(null)
+	const [failed, setFailed] = useState<[Action, string | null, number, Options] | null>(null)
 	const busy = useRef(false)
 	const ticket = useRef(0)
-	async function send(action: Action, selection = view.selection, offset = view.offset) {
+	async function send(
+		action: Action,
+		selection = view.selection,
+		offset = view.offset,
+		options = selection !== view.selection || action.op === 'create_selection'
+			? defaults
+			: (view.options ?? defaults),
+	) {
 		if (busy.current) return
 		busy.current = true
 		setFailed(null)
@@ -47,20 +56,20 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 		const seq = ++ticket.current
 		setPending(true)
 		try {
-			const reply = await api.request(view, action, selection, offset)
+			const reply = await api.request({ ...view, options }, action, selection, offset)
 			if (seq !== ticket.current || !accepts(view, reply)) return
 			if (reply.selection !== view.selection) {
 				setOrigin(null)
 				setIsolated(false)
 			}
-			setView(reply)
+			setView({ ...reply, options })
 			setMessage(
 				reply.conflict
 					? 'Проект изменился в другом окне. Отбор обновлён, повторите действие.'
 					: '',
 			)
 		} catch (e) {
-			if (seq === ticket.current) setFailed([action, selection, offset])
+			if (seq === ticket.current) setFailed([action, selection, offset, options])
 			if (seq === ticket.current)
 				setMessage(typeof e === 'string' ? e : 'Действие не выполнено. Обновите отбор.')
 		} finally {
@@ -80,7 +89,10 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 	const lane = board.lanes.find((l) => l.ribbon === selected?.ribbon)
 	function source(id: string) {
 		if (!origin) setOrigin(view.focus)
-		void focus(id)
+		void send({ op: 'focus', revision: view.revision, item: id }, view.selection, 0, {
+			...(view.options ?? defaults),
+			tag: '',
+		})
 	}
 	function back() {
 		if (origin) void focus(origin)
@@ -189,6 +201,17 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 				</div>
 			)}
 			{view.selection && view.count > 0 && (
+				<Annotations
+					key={view.selection}
+					card={selected}
+					lane={lane}
+					pending={pending}
+					options={view.options ?? defaults}
+					apply={(opt) => send({ op: 'state' }, view.selection, 0, opt)}
+					edit={edit}
+				/>
+			)}
+			{view.selection && selected && (
 				<Context
 					board={board}
 					go={source}
@@ -196,7 +219,9 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 					pending={pending}
 				/>
 			)}
-			{view.count ? (
+			{view.options?.tag && !selected ? (
+				<p role="status">Нет карточек с тегом «{view.options.tag}»</p>
+			) : view.count ? (
 				[...board.lanes]
 					.reverse()
 					.filter((row) => !isolated || !selected || row.ribbon === selected.ribbon)

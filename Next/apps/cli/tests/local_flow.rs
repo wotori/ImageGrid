@@ -166,3 +166,59 @@ fn concurrent_edits_at_one_revision_cannot_both_win() {
     );
     assert_eq!(run(d, "undo p teaser")["receipt"]["affected"], json!([]));
 }
+
+#[test]
+fn annotations_presentation_and_private_copy_have_independent_history() {
+    let tmp = setup();
+    let d = tmp.path();
+    run(d, "move p teaser final 02 06 09");
+    run(d, "focus p teaser 06");
+    error(d, "order p teaser final 02 06 06", 2);
+    error(d, "order p teaser final 02 06 08", 2);
+    run(d, "order p teaser final 09 02 06");
+    run(
+        d,
+        r#"annotate p teaser 06 {"tags":["secret"],"comment":"private","reference":"draft","bookmarked":true}"#,
+    );
+    assert_eq!(run(d, "filter p film secret")["annotations"], json!({}));
+    assert_eq!(
+        run(d, "filter p teaser secret")["ribbons"]["final"],
+        json!(["06"])
+    );
+    run(d, "undo p teaser");
+    assert_eq!(run(d, "show p teaser")["annotations"], json!({}));
+    run(d, "redo p teaser");
+    assert_eq!(
+        run(d, "show p teaser")["annotations"]["06"]["reference"],
+        "draft"
+    );
+    run(d, "move p teaser final 01");
+    assert_eq!(
+        run(d, "show p teaser")["presentation"]["final"],
+        json!(["09", "02", "06", "01"])
+    );
+    run(d, "move p teaser material 09");
+    run(d, "undo p teaser");
+    run(d, "undo p teaser");
+    assert_eq!(
+        run(d, "neighbors p teaser 06")["source"],
+        json!(["05", "07"])
+    );
+    for (cmd, first) in [
+        ("export p teaser final default", "02"),
+        ("export p teaser final sorted --presentation", "09"),
+    ] {
+        let result = run(d, cmd);
+        assert_eq!(result["items"][0]["id"], first);
+        for private in ["secret", "private", "draft"] {
+            assert!(!result.to_string().contains(private))
+        }
+    }
+    run(d, "portable p copy");
+    assert_eq!(run(d, "show copy teaser"), run(d, "show p teaser"));
+    run(d, "redo copy teaser");
+    assert_eq!(
+        run(d, "show copy teaser")["presentation"]["final"],
+        json!(["09", "02", "06", "01"])
+    );
+}

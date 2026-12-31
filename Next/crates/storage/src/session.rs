@@ -29,6 +29,9 @@ impl From<CommandError> for Error {
             CommandError::RevisionConflict { current } => Error::Conflict { current },
             CommandError::RevisionExhausted => Error::RevisionExhausted,
             CommandError::CommandIdConflict => Error::CommandConflict,
+            CommandError::InvalidSelection(SelectionError::InvalidOrder) => {
+                Error::InvalidInput("Expected a complete ribbon order".into())
+            }
             CommandError::WrongContext | CommandError::InvalidSelection(_) => Error::Missing,
             CommandError::DuplicateItem(_) | CommandError::DuplicateSelection(_) => {
                 Error::InvalidInput("Repeated ID".into())
@@ -255,6 +258,17 @@ pub(crate) fn load(db: &Connection, project: &str, id: &str) -> Result<Selection
             s.set_annotation(&item, decode(&bytes)?)?;
         }
     }
+    if metadata(db)?.schema >= 6 {
+        let mut orders =
+            db.prepare("SELECT ribbon_id,items FROM presentation WHERE selection_id=?1")?;
+        let mut rows = orders.query([id])?;
+        while let Some(row) = rows.next()? {
+            s.restore_order(
+                RibbonId::new(&row.get::<_, String>(0)?)?,
+                decode(&row.get::<_, Vec<u8>>(1)?)?,
+            )?;
+        }
+    }
     if let Some(focus) = focus {
         s.focus_on(&ItemId::new(&focus)?)?;
     }
@@ -345,6 +359,18 @@ fn apply(tx: &Transaction<'_>, cmd: Command) -> Result<Outcome, Error> {
                 )? != 1
                 {
                     return Err(Error::InvalidProject);
+                }
+            }
+            Change::Order { ribbon, after, .. } => {
+                tx.execute(
+                    "DELETE FROM presentation WHERE selection_id=?1 AND ribbon_id=?2",
+                    params![id, ribbon.as_str()],
+                )?;
+                if let Some(order) = after {
+                    tx.execute(
+                        "INSERT INTO presentation VALUES(?1,?2,?3)",
+                        params![id, ribbon.as_str(), encode(order)?],
+                    )?;
                 }
             }
             Change::Note { item, after, .. } => {

@@ -14,6 +14,14 @@ pub enum Operation {
         items: Vec<ItemId>,
         target: RibbonId,
     },
+    Order {
+        ribbon: RibbonId,
+        items: Vec<ItemId>,
+    },
+    Reposition {
+        item: ItemId,
+        index: usize,
+    },
     Annotate {
         item: ItemId,
         value: Annotation,
@@ -71,6 +79,11 @@ pub enum Change {
         before: RibbonId,
         after: RibbonId,
     },
+    Order {
+        ribbon: RibbonId,
+        before: Option<Vec<ItemId>>,
+        after: Option<Vec<ItemId>>,
+    },
     Note {
         item: ItemId,
         before: Annotation,
@@ -94,6 +107,15 @@ impl Change {
                 before: after.clone(),
                 after: before.clone(),
             },
+            Self::Order {
+                ribbon,
+                before,
+                after,
+            } => Self::Order {
+                ribbon: ribbon.clone(),
+                before: after.clone(),
+                after: before.clone(),
+            },
             Self::Note {
                 item,
                 before,
@@ -114,7 +136,16 @@ impl Change {
     fn apply(&self, selection: &mut Selection) {
         match self {
             Self::Placement { item, after, .. } => {
-                selection.move_to(item, after).expect("validated placement");
+                selection
+                    .apply_placement(item, after)
+                    .expect("validated placement");
+            }
+            Self::Order { ribbon, after, .. } => {
+                if let Some(items) = after {
+                    selection.orders.insert(ribbon.clone(), items.clone());
+                } else {
+                    selection.orders.remove(ribbon);
+                }
             }
             Self::Note { item, after, .. } => {
                 selection
@@ -171,6 +202,65 @@ impl Track {
                             after: target.clone(),
                         });
                     }
+                }
+                if !edit.changes.is_empty() {
+                    for r in s.ribbons() {
+                        let Some(prefix) = s.orders.get(&r.id) else {
+                            continue;
+                        };
+                        let mut after = prefix.clone();
+                        if &r.id == target {
+                            after = s.presentation(target)?;
+                            after.extend(edit.changes.iter().filter_map(|c| match c {
+                                Change::Placement { item, .. } => Some(item.clone()),
+                                _ => None,
+                            }));
+                        } else {
+                            after.retain(|id| !seen.contains(id));
+                        }
+                        if &after != prefix {
+                            edit.changes.push(Change::Order {
+                                ribbon: r.id.clone(),
+                                before: Some(prefix.clone()),
+                                after: Some(after),
+                            });
+                        }
+                    }
+                }
+            }
+            Operation::Reposition { item, index } => {
+                let ribbon = s.placement(item)?.clone();
+                let mut items = s.presentation(&ribbon)?;
+                let from = items
+                    .iter()
+                    .position(|id| id == item)
+                    .ok_or(SelectionError::InvalidOrder)?;
+                if *index >= items.len() {
+                    return Err(SelectionError::InvalidOrder.into());
+                }
+                if from != *index {
+                    items.remove(from);
+                    items.insert(*index, item.clone());
+                    return self.prepare(&Operation::Order { ribbon, items });
+                }
+            }
+            Operation::Order { ribbon, items } => {
+                let mut ids = HashSet::new();
+                if items.is_empty() || s.positions(ribbon)?.len() != items.len() {
+                    return Err(SelectionError::InvalidOrder.into());
+                }
+                for id in items {
+                    if !ids.insert(id) || s.placement(id)? != ribbon {
+                        return Err(SelectionError::InvalidOrder.into());
+                    }
+                }
+                let before = s.orders.get(ribbon).cloned();
+                if before.as_ref() != Some(items) {
+                    edit.changes.push(Change::Order {
+                        ribbon: ribbon.clone(),
+                        before,
+                        after: Some(items.clone()),
+                    });
                 }
             }
             Operation::Annotate { item, value } => {
@@ -312,6 +402,15 @@ impl Session {
             s.placement(item)?;
         }
         let mut seen = HashSet::new();
+        let moved: HashMap<_, _> = edit
+            .changes
+            .iter()
+            .filter_map(|c| match c {
+                Change::Placement { item, after, .. } => Some((item, after)),
+                _ => None,
+            })
+            .collect();
+        let mut reordered = HashSet::new();
         for change in &edit.changes {
             let valid = match change {
                 Change::Placement {
@@ -331,12 +430,35 @@ impl Session {
                         && before != after
                         && s.annotation(item)?.cloned().unwrap_or_default() == *before
                 }
+                Change::Order {
+                    ribbon,
+                    before,
+                    after,
+                } => {
+                    s.positions(ribbon)?;
+                    let mut unique = HashSet::new();
+                    for id in after.iter().flatten() {
+                        if !unique.insert(id)
+                            || moved.get(id).copied().unwrap_or(s.placement(id)?) != ribbon
+                        {
+                            return Err(CommandError::InvalidHistory);
+                        }
+                    }
+                    reordered.insert(ribbon)
+                        && s.orders.get(ribbon) == before.as_ref()
+                        && before != after
+                }
                 Change::Base { before, after } => {
                     s.positions(after)?;
                     seen.insert(None) && before != after && s.base() == before
                 }
             };
             if !valid {
+                return Err(CommandError::InvalidHistory);
+            }
+        }
+        for (r, ids) in &s.orders {
+            if !reordered.contains(r) && ids.iter().any(|id| moved.contains_key(id)) {
                 return Err(CommandError::InvalidHistory);
             }
         }
@@ -397,7 +519,7 @@ impl Session {
                     Change::Placement { item, .. } | Change::Note { item, .. } => {
                         Some(item.clone())
                     }
-                    Change::Base { .. } => None,
+                    Change::Base { .. } | Change::Order { .. } => None,
                 })
                 .collect(),
             focus: track.selection.focus().cloned(),

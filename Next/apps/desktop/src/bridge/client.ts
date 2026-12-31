@@ -3,7 +3,17 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import s1 from '../../../../tests/scenarios/S1.json'
 
 export type Example = 'interview' | 'posters'
+export interface Note {
+	tags: string[]
+	bookmarked: boolean
+	comment: string
+	reference: string
+}
+export type Options = { tag: string; presentation: boolean }
+export const defaults: Options = { tag: '', presentation: false }
 export interface Card {
+	note?: Note
+	rank?: number
 	id: string
 	title: string
 	text?: string | null
@@ -13,6 +23,7 @@ export interface Card {
 }
 export interface View {
 	board?: Board
+	options?: Options
 	session: string
 	project: string
 	title: string
@@ -28,7 +39,11 @@ export interface View {
 	replayed: boolean
 	example?: Example
 }
-export type Edit = { op: 'move'; item: string; target: string } | { op: 'undo' | 'redo' }
+export type Edit =
+	| { op: 'annotate'; item: string; value: Note }
+	| { op: 'reposition'; item: string; index: number }
+	| { op: 'move'; item: string; target: string }
+	| { op: 'undo' | 'redo' }
 export type Action =
 	| { op: 'state' | 'window' }
 	| { op: 'focus'; revision: number; item: string | null }
@@ -111,7 +126,12 @@ function demoRequest(view: View, action: Action, selection: string | null): View
 	const result = (conflict = false, replayed = false, changed: string[] = []): View => ({
 		...view,
 		selection,
-		focus: track.focus,
+		focus: view.options?.tag
+			? (track.cards
+					.filter((c) => c.note?.tags.includes(view.options!.tag))
+					.sort((a, b) => Number(b.id === track.focus) - Number(a.id === track.focus))[0]
+					?.id ?? null)
+			: track.focus,
 		cards: track.cards,
 		revision: demo.revision,
 		changed,
@@ -127,7 +147,12 @@ function demoRequest(view: View, action: Action, selection: string | null): View
 	if (action.op === 'create_selection') {
 		selection = action.id
 		track = {
-			cards: track.cards.map((c) => ({ ...c, ribbon: 'material' })),
+			cards: track.cards.map((c) => ({
+				...c,
+				note: undefined,
+				rank: undefined,
+				ribbon: 'material',
+			})),
 			focus: '01',
 			undo: [],
 			redo: [],
@@ -152,13 +177,42 @@ function demoRequest(view: View, action: Action, selection: string | null): View
 	if (action.op !== 'edit') return result()
 	const edit = action.edit
 	const old = track.cards
-	if (edit.op === 'move') {
+	if (edit.op === 'annotate' || edit.op === 'reposition') {
+		const card = old.find((c) => c.id === edit.item)!
+		let next: Card[]
+		if (edit.op === 'annotate') {
+			next = old.map((c) => (c === card ? { ...c, note: edit.value } : c))
+		} else {
+			const line = old
+				.filter((c) => c.ribbon === card.ribbon)
+				.sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
+			line.splice(line.indexOf(card), 1)
+			line.splice(edit.index, 0, card)
+			next = old.map((c) => (c.ribbon === card.ribbon ? { ...c, rank: line.indexOf(c) } : c))
+		}
+		if (JSON.stringify(old) !== JSON.stringify(next)) {
+			track.undo.push(old)
+			track.redo = []
+			track.cards = next
+		}
+	} else if (edit.op === 'move') {
 		if (!old.some((c) => c.id === edit.item) || !ribbons.some((r) => r === edit.target))
 			throw new Error('unknown member')
 		if (old.some((c) => c.id === edit.item && c.ribbon !== edit.target)) {
 			track.undo.push(old)
 			track.redo = []
-			track.cards = old.map((c) => (c.id === edit.item ? { ...c, ribbon: edit.target } : c))
+			const ranks = old
+				.filter((c) => c.ribbon === edit.target && c.rank !== undefined)
+				.map((c) => c.rank!)
+			track.cards = old.map((c) =>
+				c.id === edit.item
+					? {
+							...c,
+							ribbon: edit.target,
+							rank: ranks.length ? Math.max(...ranks) + 1 : undefined,
+						}
+					: c,
+			)
 		}
 	} else {
 		const previous = track[edit.op].pop()
@@ -185,7 +239,7 @@ export const client: Client = {
 	async request(view, action, selection = view.selection, offset = view.offset) {
 		if (view.example) return demoRequest(view, action, selection)
 		return invoke<View>('request', {
-			request: { session: view.session, selection, offset, action },
+			request: { session: view.session, selection, offset, action, options: view.options },
 		})
 	},
 	async close(view) {

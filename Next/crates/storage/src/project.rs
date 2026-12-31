@@ -35,6 +35,10 @@ const MIGRATIONS: &[(&str, &[&str])] = &[
         include_str!("../migrations/005_import.sql"),
         &["imports", "imported_sources", "item_details"],
     ),
+    (
+        include_str!("../migrations/006_presentation.sql"),
+        &["presentation"],
+    ),
 ];
 pub const SCHEMA: i64 = MIGRATIONS.len() as i64;
 

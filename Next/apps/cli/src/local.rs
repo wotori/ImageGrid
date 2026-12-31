@@ -51,18 +51,11 @@ fn neighbors(p: Project, id: &str, item: ItemId) -> Result<Value, Error> {
     Ok(json!({"revision":s.revision,"selection":id,"item":item,"source":source,"ribbon":ribbon}))
 }
 
-fn show(p: Project, id: &str) -> Result<Value, Error> {
+fn show(p: Project, id: &str, tag: Option<&str>) -> Result<Value, Error> {
     let s = p.snapshot(id)?;
-    let mut ribbons = serde_json::Map::new();
-    for r in s.selection.ribbons() {
-        ribbons.insert(
-            r.id.as_str().into(),
-            json!(s.selection.items(&r.id)?.collect::<Vec<_>>()),
-        );
-    }
-    Ok(
-        json!({"revision":s.revision,"selection":id,"focus":s.selection.focus(),"base":s.selection.base(),"ribbons":ribbons}),
-    )
+    let mut view = super::annotations::describe(&s.selection, tag)?;
+    view["revision"] = json!(s.revision);
+    Ok(view)
 }
 
 fn edit(args: &[OsString], request: Option<(&str, u64)>) -> Result<Value, Error> {
@@ -72,6 +65,19 @@ fn edit(args: &[OsString], request: Option<(&str, u64)>) -> Result<Value, Error>
             text(s)?,
             Operation::Move {
                 target: RibbonId::new(text(target)?)?,
+                items: ids.iter().map(item).collect::<Result<Vec<_>, _>>()?,
+            },
+        ),
+        [op, dir, s, i, raw] if op == "annotate" => (
+            dir,
+            text(s)?,
+            super::annotations::annotate(item(i)?, text(raw)?)?,
+        ),
+        [op, dir, s, r, ids @ ..] if op == "order" && !ids.is_empty() => (
+            dir,
+            text(s)?,
+            Operation::Order {
+                ribbon: RibbonId::new(text(r)?)?,
                 items: ids.iter().map(item).collect::<Result<Vec<_>, _>>()?,
             },
         ),
@@ -136,7 +142,8 @@ fn dispatch(args: &[OsString]) -> Result<Value, Error> {
             p.focus(revision, id, item)?;
             Ok(json!({"selection":id,"revision":revision}))
         }
-        [op, dir, id] if op == "show" => show(reader(dir)?, text(id)?),
+        [op, dir, id] if op == "show" => show(reader(dir)?, text(id)?, None),
+        [op, dir, id, tag] if op == "filter" => show(reader(dir)?, text(id)?, Some(text(tag)?)),
         [op, dir, id, i] if op == "neighbors" => neighbors(reader(dir)?, text(id)?, item(i)?),
         [op, dir] if op == "verify" => {
             let p = reader(dir)?;
