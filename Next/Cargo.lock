@@ -49,6 +49,7 @@ name = "imagegrid-next"
 version = "0.1.0"
 dependencies = [
  "imagegrid-core",
+ "imagegrid-storage",
 ]
 
 [[package]]

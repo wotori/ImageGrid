@@ -1,14 +1,18 @@
 mod demo;
+mod project;
 mod review;
 
 use std::process::ExitCode;
 
 const HELP: &str = "ImageGrid Next — local selection tools
 
-Usage: imagegrid-next [--help | --version | demo [ID] | review [actions...]]
+Usage: imagegrid-next [--help | --version | demo [ID] | review [actions...] | project ...]
 
   demo [ID]        Compare two selections in memory (01–12, default 06)
   review           Try navigation and undo in a temporary interview session
+  project create DIR ID TITLE      Create a new local project
+  project info DIR                 Inspect metadata without writing
+  project rename DIR REV TITLE     Update the title at the expected revision
   -h, --help       Show this help
   -V, --version    Show the version";
 
@@ -20,6 +24,7 @@ fn main() -> ExitCode {
         [arg] if arg == "--version" || arg == "-V" => {
             println!("imagegrid-next {}", env!("CARGO_PKG_VERSION"))
         }
+        [arg, rest @ ..] if arg == "project" => return project::run(rest),
         [arg, actions @ ..] if arg == "review" => return review::run(actions),
         [arg] if arg == "demo" => demo::run(5),
         [arg, id] if arg == "demo" => {

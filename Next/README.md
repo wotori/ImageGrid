@@ -71,3 +71,22 @@ full sentence and decide whether to promote it. The original sequence stays inta
 
 After promoting 06, `next` goes to 09. Return with `prev` and use `right` to see 07.
 The film keeps 06 in its original ribbon. This exercise runs entirely in memory.
+
+## Create a local project
+
+Use a fresh directory name. Run each command separately from `Next/`.
+
+```sh
+cargo run --locked --offline -- project create ./city-demo city "City"
+cargo run --locked --offline -- project info ./city-demo
+cargo run --locked --offline -- project rename ./city-demo 0 "City on film"
+cargo run --locked --offline -- project info ./city-demo
+```
+
+The stable ID is `city`. The first edit changes the revision from 0 to 1. Reusing the
+old revision for a different title returns exit code 3 and preserves the last edit.
+Exit code 2 means invalid syntax. Other project errors return 1.
+
+Only the ID, title and revision persist through these commands. The review exercise
+does not yet save selections to SQLite. `info` is read-only. Opening an older Next project
+for editing can perform a [verified schema upgrade](docs/adr/003-storage.md).

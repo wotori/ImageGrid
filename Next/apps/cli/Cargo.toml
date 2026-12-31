@@ -9,3 +9,4 @@ workspace = true
 
 [dependencies]
 imagegrid-core = { path = "../../crates/core" }
+imagegrid-storage = { path = "../../crates/storage" }
