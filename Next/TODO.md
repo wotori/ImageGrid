@@ -16,12 +16,12 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] F03 Build a reproducible Rust workspace and a minimal CLI · after F01
 - [x] F04 Reproduce the fixtures and map the Classic test suite · after F02, F03
 
-### M1 · Local selection (3/18)
+### M1 · Local selection (4/18)
 
 - [x] K01 Model stable sources, whole items, time ranges and sequence order · after F02, F03, F04
 - [x] K02 Give each selection independent ribbons, placement and focus · after K01
 - [x] K03 Navigate within ribbons, source order and nested views · after K02
-- [ ] K04 Apply revisioned commands with per-selection undo and redo · after K02, K03
+- [x] K04 Apply revisioned commands with per-selection undo and redo · after K02, K03
 - [ ] K05 Create and migrate SQLite projects safely · after K02
 - [ ] K06 Copy and verify originals in a content-addressed store · after K05
 - [ ] K07 Restore state, focus and history after a crash · after K04, K05, K06

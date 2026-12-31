@@ -42,6 +42,7 @@ id!(ItemId);
 id!(SequenceId);
 id!(SelectionId);
 id!(RibbonId);
+id!(CommandId);
 
 /// Match the exact integer range of the v1 client contract.
 const MAX_MS: i64 = (1 << 53) - 1;

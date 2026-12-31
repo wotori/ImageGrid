@@ -113,6 +113,11 @@ impl Selection {
         &self.ribbons[self.base].id
     }
 
+    pub(crate) fn set_base(&mut self, ribbon: &RibbonId) -> Result<(), SelectionError> {
+        self.base = self.ribbon_index(ribbon)?;
+        Ok(())
+    }
+
     fn item_index(&self, id: &ItemId) -> Result<usize, SelectionError> {
         self.sequence
             .position(id)
