@@ -272,3 +272,34 @@ impl Project {
         Ok(())
     }
 }
+
+#[derive(Serialize)]
+pub struct Tile {
+    pub item: String,
+    pub title: String,
+    pub ribbon: String,
+    pub run: Option<String>,
+}
+impl Project {
+    /// Keep the studio strip bounded regardless of collection or graph size.
+    pub fn gallery(&self, selection: &str, filter: &str, offset: u32) -> Result<Vec<Tile>, Error> {
+        let mut q = self.db.prepare(
+            "SELECT i.id,substr(d.title,1,160),p.ribbon_id,s.run
+ FROM sequence_items q JOIN items i ON i.id=q.item_id
+ JOIN item_details d ON d.item_id=i.id JOIN placements p ON p.item_id=i.id AND p.selection_id=?1
+ LEFT JOIN slots s ON s.item=i.id
+ WHERE q.sequence_id='main' AND i.start_ms IS NULL AND
+ (?2='all' OR (?2='results' AND s.run IS NOT NULL) OR (?2='sources' AND s.run IS NULL) OR s.run=?2)
+ ORDER BY q.ordinal LIMIT 25 OFFSET ?3",
+        )?;
+        Ok(q.query_map(params![selection, filter, offset], |r| {
+            Ok(Tile {
+                item: r.get(0)?,
+                title: r.get(1)?,
+                ribbon: r.get(2)?,
+                run: r.get(3)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?)
+    }
+}

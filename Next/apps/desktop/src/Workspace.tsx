@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Studio } from './studio/Studio'
 import { Export } from './export/Export'
 import { Annotations } from './annotations/Annotations'
 import { defaults, type Options } from './bridge/client'
@@ -22,6 +23,7 @@ import {
 
 export function Workspace({ initial, api }: { initial: View; api: Client }) {
 	const [view, setView] = useState(initial)
+	const [studio, setStudio] = useState(false)
 	const [message, setMessage] = useState('')
 	const [pending, setPending] = useState(false)
 	const [version, setVersion] = useState(0)
@@ -174,6 +176,15 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 						disabled={pending || !!failed}
 					/>
 				)}
+				{view.selection && !view.example && (
+					<button
+						className="primary"
+						disabled={pending || !!failed}
+						onClick={() => setStudio(true)}
+					>
+						Визуальный проект
+					</button>
+				)}
 				<label className="zoom">
 					Масштаб{' '}
 					<input
@@ -270,6 +281,19 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 						</button>
 					))}
 				</footer>
+			)}
+			{studio && (
+				<Studio
+					view={view}
+					finish={(item, revision) => {
+						setStudio(false)
+						if (item && revision !== undefined) {
+							setOrigin(null)
+							setIsolated(false)
+							void send({ op: 'focus', revision, item }, view.selection, 0, defaults)
+						} else void send({ op: 'state' })
+					}}
+				/>
 			)}
 		</main>
 	)

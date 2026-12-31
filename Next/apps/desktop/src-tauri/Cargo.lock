@@ -1430,7 +1430,10 @@ name = "imagegrid-desktop"
 version = "0.1.0"
 dependencies = [
  "imagegrid-core",
+ "imagegrid-creative",
+ "imagegrid-jobs",
  "imagegrid-media",
+ "imagegrid-providers",
  "imagegrid-storage",
  "rfd",
  "serde",
@@ -1439,6 +1442,15 @@ dependencies = [
  "tauri-build",
  "tempfile",
  "uuid",
+]
+
+[[package]]
+name = "imagegrid-jobs"
+version = "0.1.0"
+dependencies = [
+ "imagegrid-providers",
+ "imagegrid-storage",
+ "serde",
 ]
 
 [[package]]

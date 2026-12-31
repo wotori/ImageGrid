@@ -637,3 +637,7 @@ dialog button {
 		max-width: 27vw;
 	}
 }
+
+.workspace .toolbar button.primary {
+	color: #251811;
+}

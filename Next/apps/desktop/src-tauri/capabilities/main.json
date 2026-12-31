@@ -8,6 +8,7 @@
     "allow-recent-project",
     "allow-close-project",
     "allow-request",
+    "allow-studio",
     "allow-watch-drop",
     "allow-choose-inputs",
     "allow-confirm-import",

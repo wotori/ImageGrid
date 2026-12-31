@@ -70,6 +70,17 @@ async fn request(state: tauri::State<'_, Workspace>, request: Request) -> Result
         .await
         .map_err(|_| "Действие прервано.")?
 }
+#[tauri::command]
+async fn studio(
+    state: tauri::State<'_, Workspace>,
+    session: String,
+    action: imagegrid_desktop::studio::StudioCommand,
+) -> Result<serde_json::Value, String> {
+    let s = state.get(&session)?;
+    tauri::async_runtime::spawn_blocking(move || s.studio(action))
+        .await
+        .map_err(|_| "Действие прервано.")?
+}
 fn main() {
     tauri::Builder::default()
         .manage(Workspace::default())
@@ -78,6 +89,7 @@ fn main() {
             recent_project,
             close_project,
             request,
+            studio,
             export::export_preview,
             export::export_project,
             export::cancel_export,

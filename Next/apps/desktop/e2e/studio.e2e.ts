@@ -1,0 +1,201 @@
+import { test, expect } from '@playwright/test'
+import { execFileSync, spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+const scenario = JSON.parse(readFileSync('../../tests/scenarios/S2.json', 'utf8'))
+
+function build(cwd: string, kind: string, name: string) {
+	const log = execFileSync(
+		'cargo',
+		['build', '--locked', '--offline', '--message-format=json', kind, name],
+		{ cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 },
+	)
+	return log
+		.trim()
+		.split('\n')
+		.map((line) => JSON.parse(line))
+		.find((x) => x.executable).executable as string
+}
+function start(binary: string, dir: string) {
+	const child = spawn(binary, [dir], { stdio: ['pipe', 'pipe', 'inherit'] })
+	const waiting: ((result: any) => void)[] = []
+	const lines = createInterface({ input: child.stdout })
+	lines.on('line', (line) => waiting.shift()!(JSON.parse(line)))
+	child.on('exit', () => waiting.splice(0).forEach((done) => done({ error: 'process ended' })))
+	return {
+		call: (cmd: string, args: unknown) =>
+			new Promise<any>((resolve) => {
+				waiting.push(resolve)
+				child.stdin.write(JSON.stringify({ cmd, args }) + '\n')
+			}),
+		close: () =>
+			new Promise<void>((resolve) => {
+				if (child.exitCode !== null) return resolve()
+				child.once('exit', () => resolve())
+				child.stdin.end()
+			}),
+	}
+}
+
+test('S2 with the native session and a real process restart', async ({ page }, info) => {
+	test.setTimeout(300_000)
+	page.setDefaultTimeout(7500)
+	const cli = build('../..', '--bin', 'imagegrid-next')
+	const bridge = build('src-tauri', '--example', 's2_bridge')
+	const tmp = mkdtempSync(join(process.env.IG_S2_TEST_ROOT || tmpdir(), 'ig-s2-'))
+	const project = join(tmp, 'project')
+	const input = join(tmp, 'input')
+	execFileSync('python3', ['../../tests/fixtures/generate.py', input])
+	const ig = (...args: string[]) =>
+		JSON.parse(execFileSync(cli, ['--json', ...args], { encoding: 'utf8' }))
+	ig('project', 'create', project, 'harbor', scenario.project)
+	const ids = ig('import', project, 'seed', join(input, 'posters')).added
+	const selection = scenario.expected.outputSelection
+	ig('selection', 'create', project, selection, 'Афиша')
+	ig('focus', project, selection, ids[6])
+	let native = start(bridge, project)
+	const calls: string[] = []
+	try {
+		await page.exposeFunction('nativeFixture', async (cmd: string, args: any) => {
+			if (cmd === 'studio') calls.push(args.action.op)
+			const answer = await native.call(cmd, args)
+			if (cmd === 'thumbnail' && answer.ok)
+				answer.ok = Buffer.from(answer.ok).toString('base64')
+			return answer
+		})
+		await page.addInitScript(() =>
+			Object.assign(window, {
+				isTauri: true,
+				__TAURI_INTERNALS__: {
+					transformCallback: () => 1,
+					async invoke(cmd: string, args: object) {
+						const { ok, error } = await (window as any).nativeFixture(cmd, args)
+						if (error) throw error
+						return cmd === 'thumbnail'
+							? Uint8Array.from(atob(ok), (c) => c.charCodeAt(0)).buffer
+							: ok
+					},
+				},
+			}),
+		)
+		const outside: string[] = []
+		await page.route('**/*', (route) => {
+			const url = route.request().url()
+			if (url.startsWith('http://127.0.0.1:1421/') || url.startsWith('blob:'))
+				return route.continue()
+			outside.push(url)
+			return route.abort()
+		})
+		const button = (name: string) => page.getByRole('button', { name, exact: true })
+		const click = (name: string) => button(name).click({ timeout: 8000 })
+		const label = (name: string) => page.getByLabel(name, { exact: true })
+		const strip = page.locator('.studio-strip')
+		const open = async () => {
+			await page.goto('/')
+			await click('Открыть проект…')
+			await click('Визуальный проект')
+			await expect(label('Черновик')).toBeVisible()
+		}
+		const stable = async () => {
+			await expect(page.locator('.studio [role=status]')).toHaveText('На диске')
+			await expect(page.locator('.studio [role=alert]')).toHaveCount(0)
+		}
+		const run = async (i: number) => {
+			const series = scenario.runs[i]
+			await label('Что изменить').fill(series.promptBlocks[2])
+			await stable()
+			await click('Проверить запрос')
+			await expect(page.locator('.review pre')).toHaveText(series.prompt)
+			await click('Создать демо-серию')
+			await expect(strip.getByRole('button', { name: series.id + '1 · Готово' })).toBeVisible(
+				{ timeout: 18000 },
+			)
+			await expect(button('← К отбору')).toBeEnabled()
+			await stable()
+		}
+		await open()
+		await label('Задача').fill(scenario.brief.v1)
+		await click('Сохранить версию B1')
+		await expect(page.getByText('Бриф эскиза · B1', { exact: false })).toBeVisible()
+		await click('+ Взять выбранную работу')
+		await label('Что сохранить').fill('личная заметка <script>test</script>')
+		await page.getByText('Стиль, объект, свет и камера', { exact: true }).click()
+		await label('Стиль').fill(scenario.runs[0].promptBlocks[1])
+		await click('Закрепить · Стиль')
+		await expect(label('Стиль')).toBeDisabled()
+		await click('06.png')
+		await click('07.png')
+		await stable()
+		await click('← К отбору')
+		await click('← К проектам')
+		await native.close()
+		native = start(bridge, project)
+		await open()
+		await expect(label('Что сохранить')).toHaveValue('личная заметка <script>test</script>')
+		expect(calls.filter((c) => c === 'launch')).toHaveLength(0)
+		await expect(page.locator('.studio script')).toHaveCount(0)
+		await label('Что сохранить').fill('Тёплый круг солнца и силуэт маяка.')
+		await run(0)
+		await page.getByText('Бриф · B1', { exact: true }).click()
+		await label('Задача').fill(scenario.brief.v2)
+		await click('Сохранить версию B2')
+		await click('Посмотреть B2')
+		await click('Применить B2')
+		await run(1)
+		await click('Убрать референс 1')
+		await label('Серия').selectOption({ label: 'Серия A' })
+		await click('A2 · Готово')
+		await expect(page.locator('.studio-canvas strong').first()).toHaveText('A2')
+		await click('+ Взять выбранную работу')
+		await label('Роль 1').selectOption('палитра')
+		await label('Серия').selectOption({ label: 'Серия B' })
+		await click('B3 · Готово')
+		await expect(page.locator('.studio-canvas strong').first()).toHaveText('B3')
+		await click('+ Взять выбранную работу')
+		await page.getByRole('combobox', { name: 'Число вариантов' }).selectOption('1')
+		await run(2)
+		await click('C1 · Готово')
+		await expect(page.locator('.studio-canvas strong').first()).toHaveText('C1')
+		await expect(page.locator('.still img')).toBeVisible()
+		await page.screenshot({ path: info.outputPath('studio.png') })
+		await click('История')
+		await click('Источник · A2 · палитра')
+		await expect(page.locator('.history article')).toHaveCount(2)
+		await expect(page.locator('.history article img')).toHaveCount(2)
+		await page.screenshot({ path: info.outputPath('history.png') })
+		await click('Источник · 07.png · основа')
+		await click('К выбранной работе')
+		await click('Источник · B3 · композиция')
+		await click('Источник · 07.png · основа')
+		await expect(page.locator('.history article').last().locator('h3')).toContainText('07.png')
+		await click('Начать ветку отсюда')
+		await stable()
+		await expect(label('Серия').locator('option:checked')).toHaveText('Серия C')
+		await click('C1 · Готово')
+		await expect(page.locator('.studio-canvas strong').first()).toHaveText('C1')
+		await click('Показать в отборе')
+		await expect(page.locator('.card[aria-pressed=true]')).toContainText('C1')
+		await click('Финал')
+		await expect(page.locator('.lane.active')).toHaveAttribute('aria-label', 'Финал')
+		await page.keyboard.press('u')
+		await expect(page.locator('.lane.active')).toHaveAttribute('aria-label', 'Материал')
+		await page.keyboard.press('Shift+u')
+		await expect(page.locator('.lane.active')).toHaveAttribute('aria-label', 'Финал')
+		const items = ig('items', project).items
+		expect(items).toHaveLength(21)
+		expect(items.slice(12).map((i: any) => i.title)).toEqual(
+			scenario.runs.flatMap((r) => r.expectedSlots),
+		)
+		const final = ig('show', project, selection).ribbons.final
+		expect(final).toEqual([items[20].id])
+		expect(calls.filter((c) => c === 'launch')).toHaveLength(3)
+		expect(outside).toEqual([])
+		expect(ig('verify', project).unreferenced).toEqual([])
+		if (process.env.IG_S2_TEST_ROOT) console.log('S2 retained in ' + tmp)
+	} finally {
+		await native.close()
+		if (!process.env.IG_S2_TEST_ROOT) rmSync(tmp, { recursive: true, force: true })
+	}
+})

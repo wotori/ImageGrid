@@ -4,6 +4,7 @@ fn main() {
         "recent_project",
         "close_project",
         "request",
+        "studio",
         "watch_drop",
         "choose_inputs",
         "confirm_import",

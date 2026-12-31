@@ -21,6 +21,9 @@ serde_json = "1"
 imagegrid-core = {path = "../../../crates/core", features = ["serde"] }
 imagegrid-storage = {path = "../../../crates/storage"}
 imagegrid-media = {path = "../../../crates/media"}
+imagegrid-creative = {path = "../../../crates/creative"}
+imagegrid-providers = {path = "../../../crates/providers"}
+imagegrid-jobs = {path = "../../../crates/jobs"}
 
 tempfile = "3"
 
