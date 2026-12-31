@@ -377,6 +377,8 @@ impl Project {
                 "run_refs",
                 "slots",
                 "run_events",
+                "approvals",
+                "charges",
                 "classic_import",
                 "classic_images",
                 "external_works",

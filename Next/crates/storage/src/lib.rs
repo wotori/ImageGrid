@@ -1,5 +1,6 @@
 //! Local project persistence, verified original files and recoverable selection commands.
 mod archive;
+pub mod billing;
 pub mod blobs;
 pub mod board;
 pub mod classic;

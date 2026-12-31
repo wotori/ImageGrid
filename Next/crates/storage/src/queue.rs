@@ -63,6 +63,9 @@ impl Project {
         }
         let tx = self.write_tx()?;
         let run = active(&tx, id)?;
+        if !run.snapshot.valid_demo() {
+            return Err(Error::ReadOnly);
+        }
         let s = run
             .slots
             .iter()

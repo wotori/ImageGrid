@@ -1,5 +1,6 @@
 //! The only launch path in the offline build takes a concrete simulator.
 //! A renderer cannot select an adapter, provide credentials or set the price.
+pub mod budget;
 pub mod consent;
 use imagegrid_providers::{
     External, GenerationProvider, JobId, ResultId, Status,
@@ -12,7 +13,7 @@ use imagegrid_storage::{
 
 pub fn process(p: &mut Project, provider: &mut MockProvider, id: &str, n: u8) -> Result<(), Error> {
     let run = p.run(id)?;
-    if run.historical {
+    if run.historical || !run.snapshot.valid_demo() {
         return Err(Error::ReadOnly);
     }
     let slot = run

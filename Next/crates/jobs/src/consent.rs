@@ -38,7 +38,7 @@ pub struct Gate {
 pub(crate) fn stale() -> Error {
     Error::InvalidInput("Review required".into())
 }
-fn frozen(p: &Project) -> Result<RunSnapshot, Error> {
+pub(crate) fn frozen(p: &Project) -> Result<RunSnapshot, Error> {
     let mut snap = p.prepare_run()?;
     snap.scope = scope();
     snap.schema = 2;

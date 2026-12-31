@@ -60,6 +60,9 @@ fn ensure(ok: bool) -> Result<(), Error> {
 }
 fn check_run(p: &Project, run: &Run, owner: &str) -> Result<(), Error> {
     let snap = &run.snapshot;
+    if snap.valid_guarded() {
+        crate::billing::receipt(&p.db, run)?;
+    }
     ensure(run.historical && uuid::Uuid::parse_str(&run.id).is_ok())?;
     let mut q = p.db.prepare(
         "SELECT position,item,role,version FROM run_refs WHERE run=?1 ORDER BY position",
@@ -97,6 +100,7 @@ fn check_run(p: &Project, run: &Run, owner: &str) -> Result<(), Error> {
                 && matches!(
                     s.state.as_str(),
                     "draft"
+                        | "confirmed"
                         | "sending"
                         | "unknown"
                         | "declined"
@@ -262,7 +266,7 @@ impl Project {
             .map_err(|_| Error::InvalidBackup)?;
         ensure(
             supplied["kind"] == "history"
-                && (supplied["schema"] == 8 || supplied["schema"] == SCHEMA)
+                && matches!(supplied["schema"].as_i64(), Some(8..=SCHEMA))
                 && supplied["database"] == CATALOG,
         )?;
         let focus = supplied["focus"].as_str().ok_or(Error::InvalidBackup)?;

@@ -73,7 +73,8 @@ pub(crate) fn load(db: &Connection, id: &str) -> Result<Run, Error> {
     let r = rows.next()?.ok_or(Error::Missing)?;
     let snapshot: RunSnapshot = decode(r.get(3)?)?;
     let fingerprint: String = r.get(2)?;
-    if snapshot.fingerprint() != fingerprint || !snapshot.valid_demo() {
+    if snapshot.fingerprint() != fingerprint || !(snapshot.valid_demo() || snapshot.valid_guarded())
+    {
         return Err(Error::InvalidProject);
     }
     let mut run = Run {
@@ -241,7 +242,8 @@ impl Project {
             .exists([id])?
         {
             let run = self.run(id)?;
-            return if !run.historical && run.fingerprint == fingerprint {
+            return if !run.historical && run.snapshot.valid_demo() && run.fingerprint == fingerprint
+            {
                 Ok(())
             } else {
                 Err(Error::CommandConflict)
@@ -253,28 +255,7 @@ impl Project {
         }
         let tx = self.write_tx()?;
         check_revision(&tx, expected)?;
-        let meta = metadata(&tx)?;
-        let first = next_ordinal(&tx)?;
-        tx.execute("INSERT INTO runs(id,owner,first_ordinal,fingerprint,snapshot,historical) VALUES(?1,?2,?3,?4,?5,0)",params![id,meta.id,first,fingerprint,encode(&snapshot)?])?;
-        for (i, r) in snapshot.draft.refs.iter().enumerate() {
-            tx.execute(
-                "INSERT INTO run_refs VALUES(?1,?2,?3,?4,?5)",
-                params![id, i as i64, r.item, r.role, r.version],
-            )?;
-        }
-        for n in 1..=snapshot.request.params.count {
-            let ordinal = first
-                .checked_add(i64::from(n) - 1)
-                .ok_or(Error::InvalidProject)?;
-            tx.execute(
-                "INSERT INTO slots(run,number,ordinal,state) VALUES(?1,?2,?3,'draft')",
-                params![id, n, ordinal],
-            )?;
-            tx.execute(
-                "INSERT INTO run_events(run,number,state) VALUES(?1,?2,'draft')",
-                params![id, n],
-            )?;
-        }
+        insert_run(&tx, id, &snapshot)?;
         advance(&tx)?;
         tx.commit()?;
         Ok(())
@@ -310,4 +291,31 @@ impl Project {
         })?
         .collect::<Result<_, _>>()?)
     }
+}
+
+pub(crate) fn insert_run(tx: &Connection, id: &str, snapshot: &RunSnapshot) -> Result<(), Error> {
+    let fingerprint = snapshot.fingerprint();
+    let meta = metadata(tx)?;
+    let first = next_ordinal(tx)?;
+    tx.execute("INSERT INTO runs(id,owner,first_ordinal,fingerprint,snapshot,historical) VALUES(?1,?2,?3,?4,?5,0)",params![id,meta.id,first,fingerprint,encode(snapshot)?])?;
+    for (i, r) in snapshot.draft.refs.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO run_refs VALUES(?1,?2,?3,?4,?5)",
+            params![id, i as i64, r.item, r.role, r.version],
+        )?;
+    }
+    for n in 1..=snapshot.request.params.count {
+        let ordinal = first
+            .checked_add(i64::from(n) - 1)
+            .ok_or(Error::InvalidProject)?;
+        tx.execute(
+            "INSERT INTO slots(run,number,ordinal,state) VALUES(?1,?2,?3,'draft')",
+            params![id, n, ordinal],
+        )?;
+        tx.execute(
+            "INSERT INTO run_events(run,number,state) VALUES(?1,?2,'draft')",
+            params![id, n],
+        )?;
+    }
+    Ok(())
 }
