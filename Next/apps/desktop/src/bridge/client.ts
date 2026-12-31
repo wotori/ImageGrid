@@ -47,6 +47,7 @@ export type Edit =
 export type Action =
 	| { op: 'state' | 'window' }
 	| { op: 'focus'; revision: number; item: string | null }
+	| { op: 'reveal'; revision: number; item: string }
 	| { op: 'edit'; revision: number; id: string; edit: Edit }
 	| { op: 'create_selection'; revision: number; id: string; name: string }
 	| { op: 'rename_selection'; revision: number; name: string }

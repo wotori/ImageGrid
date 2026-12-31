@@ -44,6 +44,10 @@ pub enum Action {
         id: Option<String>,
         name: Option<String>,
     },
+    Reveal {
+        revision: u64,
+        item: String,
+    },
     RenameSelection {
         revision: u64,
         name: String,
@@ -199,6 +203,24 @@ impl Workspace {
             let result = match req.action {
                 Action::State | Action::Window => Ok(()),
                 Action::Focus { revision, item } => p.focus(revision, id()?, item.as_deref()),
+                // A studio series is project-wide. A new result can be outside
+                // the active Classic collection. Reveal it in the main view
+                // without silently adding a member or moving collection focus.
+                Action::Reveal { revision, item } => {
+                    let from = id()?;
+                    match p.focus(revision, from, Some(&item)) {
+                        Err(Error::Missing)
+                            if from != "main" && p.selections()?.iter().any(|s| s.id == from) =>
+                        {
+                            let result = p.focus(revision, "main", Some(&item));
+                            if result.is_ok() {
+                                selection = Some("main".into());
+                            }
+                            result
+                        }
+                        result => result,
+                    }
+                }
                 Action::RenameSelection { revision, name } => {
                     p.rename_selection(revision, id()?, name.trim()).map(|_| ())
                 }

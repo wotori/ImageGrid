@@ -66,3 +66,40 @@ fn bind_to_snapshot_and_destination_outside_classic() {
     c.commit(&k, &t, &dest).unwrap();
     assert!(c.commit(&k, &t, &dir.join("again")).is_err());
 }
+
+#[test]
+fn studio_reveal_respects_collection_membership_and_independent_focus() {
+    use imagegrid_desktop::session::Workspace;
+    use serde_json::json;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../tests/fixtures/classic31/Trip.ImageGrid backup");
+    let dest = tmp.path().join("next");
+    let c = Classic::default();
+    let (k, t) = ticket(&c, &root);
+    c.commit(&k, &t, &dest).unwrap();
+    let ws = Workspace::default();
+    let opened = ws.open(&dest, false).unwrap();
+    let id = |name: &str| {
+        opened
+            .view
+            .cards
+            .iter()
+            .find(|r| r.title == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let request = |op: &str, item: Option<String>| {
+        ws.request(serde_json::from_value(json!({"session":opened.session,"selection":"classic-p1","offset":0,"action":{"op":op,"revision":opened.view.revision,"item":item}})).unwrap())
+    };
+    let inside = request("reveal", Some(id("C"))).unwrap();
+    assert_eq!(inside.view.selection.as_deref(), Some("classic-p1"));
+    assert!(request("focus", Some(id("B"))).is_err());
+    let main = request("reveal", Some(id("B"))).unwrap();
+    assert_eq!(main.view.selection.as_deref(), Some("main"));
+    assert_eq!(main.view.focus, Some(id("B")));
+    let back = request("focus", None).unwrap();
+    assert_eq!(back.view.focus, Some(id("C")));
+    assert_eq!(back.view.count, 2);
+}

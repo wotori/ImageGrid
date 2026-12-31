@@ -298,7 +298,7 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 						if (item && revision !== undefined) {
 							setOrigin(null)
 							setIsolated(false)
-							void send({ op: 'focus', revision, item }, view.selection, 0, defaults)
+							void send({ op: 'reveal', revision, item }, view.selection, 0, defaults)
 						} else void send({ op: 'state' })
 					}}
 				/>
