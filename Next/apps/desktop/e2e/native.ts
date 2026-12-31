@@ -22,25 +22,45 @@ export function offline(binary: string, ...args: string[]): [string, string[]] {
 		['-p', '(version 1)(allow default)(deny network*)', binary, ...args],
 	]
 }
-export function start(binary: string, dir: string) {
+export async function start(binary: string, dir: string) {
 	const child = spawn(...offline(binary, dir), { stdio: ['pipe', 'pipe', 'inherit'] })
 	const waiting: ((result: any) => void)[] = []
 	const lines = createInterface({ input: child.stdout })
-	lines.on('line', (line) => waiting.shift()!(JSON.parse(line)))
-	child.on('exit', () => waiting.splice(0).forEach((done) => done({ error: 'process ended' })))
-	return {
-		call: (cmd: string, args: unknown) =>
-			new Promise<any>((resolve) => {
-				waiting.push(resolve)
-				child.stdin.write(JSON.stringify({ cmd, args }) + '\n')
-			}),
-		close: () =>
-			new Promise<void>((resolve) => {
-				if (child.exitCode !== null) return resolve()
-				child.once('exit', () => resolve())
-				child.stdin.end()
-			}),
+	lines.on('line', (line) => waiting.shift()?.(JSON.parse(line)))
+	let ended = false
+	const stop = () => {
+		ended = true
+		waiting.splice(0).forEach((done) => done({ error: 'process ended' }))
 	}
+	child.on('error', stop)
+	child.stdin.on('error', stop)
+	const closed = new Promise<void>((done) =>
+		child.once('close', () => {
+			stop()
+			done()
+		}),
+	)
+	const call = (cmd: string, args: unknown) =>
+		new Promise<any>((resolve) => {
+			if (ended) {
+				resolve({ error: 'process ended' })
+				return
+			}
+			waiting.push(resolve)
+			child.stdin.write(JSON.stringify({ cmd, args }) + '\n')
+		})
+	const close = () => {
+		if (!child.stdin.writableEnded) child.stdin.end()
+		return closed
+	}
+	// On a fresh build the OS can spend several seconds starting a sandboxed
+	// binary. Start timing UI actions only once this process can answer.
+	const ready = await call('recent_project', {})
+	if (ready.ok !== null) {
+		await close()
+		throw Error('Native fixture did not start')
+	}
+	return { call, close }
 }
 
 export async function connect(page: Page) {

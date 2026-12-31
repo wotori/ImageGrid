@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { test, expect } from '@playwright/test'
 import { mkdtempSync, cpSync, rmSync, mkdirSync, rmdirSync, renameSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,7 +17,7 @@ test('S4 • Classic history, recovery and independent selections', async ({ pag
 	const interrupted = join(shoot, '.ImageGrid', '.saving-' + date)
 	mkdirSync(interrupted)
 	const bridge = build('src-tauri', '--example', 's2_bridge')
-	let native = start(bridge, project)
+	let native = await start(bridge, project)
 	try {
 		await page.exposeFunction('nativeFixture', async (cmd: string, args: any) => {
 			const a = await native.call(cmd, args)
@@ -50,7 +51,7 @@ test('S4 • Classic history, recovery and independent selections', async ({ pag
 		await click('← К проектам')
 		await native.close()
 		renameSync(shoot, join(tmp, 'offline'))
-		native = start(bridge, project)
+		native = await start(bridge, project)
 		await page.reload()
 		await click('Открыть проект…')
 		await expect(button('Print')).toHaveAttribute('aria-pressed', 'true')
@@ -106,7 +107,7 @@ test('S4 • Classic history, recovery and independent selections', async ({ pag
 		await expect(button('Финал')).toBeDisabled()
 		await click('← К проектам')
 		await native.close()
-		native = start(bridge, project)
+		native = await start(bridge, project)
 		await page.reload()
 		await click('Открыть проект…')
 		await expect(page.locator('.tags')).toHaveAttribute('title', 'Keep this light')
@@ -116,6 +117,8 @@ test('S4 • Classic history, recovery and independent selections', async ({ pag
 		await expect(page.locator('.card[aria-pressed=true] img')).toBeVisible()
 		await page.screenshot({ path: info.outputPath('offline.png') })
 		expect(outside).toEqual([])
+		await native.close()
+		execFileSync('python3', ['../../tests/e2e/s4/check.py', tmp], { stdio: 'inherit' })
 	} finally {
 		await native.close()
 		if (!process.env.IG_S2_TEST_ROOT) rmSync(tmp, { recursive: true, force: true })

@@ -26,7 +26,7 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 	ig('selection', 'create', project, 'working', 'Рабочий')
 	ig('focus', project, 'working', ids[6])
 	const arrivals: number[][] = []
-	let native = start(bridge, project)
+	let native = await start(bridge, project)
 	const calls: string[] = []
 	try {
 		await page.exposeFunction('nativeFixture', async (cmd: string, args: any) => {
@@ -94,7 +94,7 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 		await click('← К отбору')
 		await click('← К проектам')
 		await native.close()
-		native = start(bridge, project)
+		native = await start(bridge, project)
 		await open()
 		await expect(label('Что сохранить')).toHaveValue('личная заметка <script>test</script>')
 		expect(calls.filter((c) => c === 'launch')).toHaveLength(0)
@@ -223,7 +223,7 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 			expect(text).toContain(s)
 		await click('← К проектам')
 		await native.close()
-		native = start(bridge, project)
+		native = await start(bridge, project)
 		await page.goto('/')
 		await click('Восстановить историю…')
 		await expect(page.locator('.card[aria-pressed=true]')).toContainText('C1')
