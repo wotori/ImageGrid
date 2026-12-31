@@ -1464,6 +1464,7 @@ dependencies = [
  "imagegrid-core",
  "imagegrid-creative",
  "imagegrid-media",
+ "imagegrid-providers",
  "rusqlite",
  "rustix",
  "serde",

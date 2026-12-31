@@ -280,11 +280,7 @@ impl Project {
             skipped_files: skipped,
             replayed: false,
         };
-        let mut ordinal: i64 = tx.query_row(
-            "SELECT coalesce(max(ordinal),-1) FROM sequence_items WHERE sequence_id='main'",
-            [],
-            |r| r.get(0),
-        )?;
+        let mut ordinal = crate::runs::next_ordinal(&tx)? - 1;
         for file in prepared {
             checkpoint(cancelled)?;
             let digest: Option<String> = tx

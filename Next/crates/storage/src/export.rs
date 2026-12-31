@@ -345,10 +345,15 @@ impl Project {
                 "imports",
                 "imported_sources",
                 "item_details",
+                "runs",
+                "run_refs",
+                "slots",
+                "run_events",
             ] {
                 copy_rows(&tx, &copy, table, guard)?;
             }
             copy.execute("UPDATE project SET revision=?1", [meta.revision as i64])?;
+            copy.execute("UPDATE runs SET historical=1", [])?;
             crate::creative::rebind(&copy, &id)?;
             copy.commit()?;
             drop(target);
