@@ -16,3 +16,8 @@ Open the two standalone HTML sketches locally in a browser. They use synthetic m
 
 These sketches illustrate interactions. Their demo exports are separate from the future project format.
 The existing [Viewer](../Viewer/) remains independent of this experiment.
+
+## Build the experiment
+
+From this directory, run `cargo run --locked --offline -- --help` with the pinned Rust
+toolchain installed. See [build and test instructions](CONTRIBUTING.md).

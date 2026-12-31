@@ -1,0 +1,27 @@
+# Building Next
+
+From the repository root, enter `Next`. Its toolchain file pins the Rust compiler, rustfmt
+and Clippy. Use rustup with a native linker on your platform. On macOS use the Xcode command line
+tools, on Linux a system C toolchain, and on Windows the MSVC C++ build tools and Windows SDK.
+Provision the pinned toolchain once before testing offline.
+
+Use the same commands in a terminal or PowerShell, with one command per line.
+
+```sh
+cargo build --workspace --locked --offline
+cargo build -p imagegrid-core --locked --offline
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+cargo run --locked --offline -- --help
+cargo run --locked --offline -- --version
+```
+
+The CLI integration suite must run actual tests. Empty suites in the reserved storage and
+compatibility packages do not establish coverage. Keep the model independent of disk, the
+desktop UI and any network transport. Do not introduce production dependencies without approval.
+
+Use synthetic inputs and a fresh temporary directory for file-based tests. For example, create a
+`tempfile.TemporaryDirectory()` in Python, pass its path as the working directory to the test process
+and clean up only that fixture. Never point tests at a real archive. Scripts use Python 3.9+
+with the standard library unless specified. The Classic baseline check needs the pinned Git tag.
