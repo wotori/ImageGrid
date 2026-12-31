@@ -14,7 +14,10 @@ fn paginate_group_keep_both_placements_and_preserve_missing_prompt() {
     assert_eq!(works.len(), 22);
     assert_eq!(works[2].placements.len(), 2);
     assert_ne!(works[2].placements[0].folder, works[2].placements[1].folder);
-    assert!(works[3].details(&mut r).unwrap().prompt.is_none());
+    let restricted = works[3].details(&mut r).unwrap();
+    assert!(restricted.prompt.is_none());
+    assert_eq!(restricted.source.as_deref(), Some("study-07"));
+    assert_eq!(restricted.model.as_deref(), Some("poster-test-v1"));
     assert!(works[2].details(&mut r).unwrap().prompt.is_some());
     let one = c.choose(&["p23".into()]).unwrap();
     assert_eq!(one[0].result, "r03");

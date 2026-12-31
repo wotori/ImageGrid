@@ -36,6 +36,7 @@ const SAMPLE: &[u8] = b"fixture-access";
 struct Endpoint {
     calls: Vec<&'static str>,
     challenge: String,
+    revoked: bool,
 }
 fn tool(s: &str) -> Value {
     json!({"name":s,"inputSchema":{"type":"object","properties":{
@@ -67,6 +68,9 @@ impl Server for Endpoint {
         self.calls.push("tools/list");
         assert_eq!(r, RESOURCE);
         assert_eq!(a, SAMPLE);
+        if self.revoked {
+            return Err(Error::Rejected);
+        }
         Ok([
             "list_workspaces",
             "list_projects",
@@ -189,4 +193,27 @@ fn reject_ambiguous_or_incompatible_inputs() {
         bad["inputSchema"][path] = value;
         assert!(!Tools::discover(&[bad]).prompt);
     }
+}
+
+#[test]
+fn server_revocation_clears_the_vault_before_local_expiry() {
+    let (mut s, mut v) = (Endpoint::default(), Memory::default());
+    let (p, u) = start(&mut s);
+    let mut login = p
+        .finish(&format!("{u}&code=value%20%2B"), 2, &mut s, &mut v)
+        .unwrap();
+    s.revoked = true;
+    assert_eq!(
+        login.inspect(3, &mut s, &mut v).unwrap_err(),
+        Error::Rejected
+    );
+    assert!(v.0.is_empty());
+    assert!(
+        login
+            .inspect(4, &mut s, &mut v)
+            .unwrap()
+            .workspace
+            .is_none()
+    );
+    assert_eq!(s.calls, ["exchange", "tools/list"]);
 }

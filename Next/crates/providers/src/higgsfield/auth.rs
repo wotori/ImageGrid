@@ -160,9 +160,19 @@ impl Login {
             return Err(Error::Expired);
         }
         let token = vault.load()?;
-        let tools = Tools::discover(&server.tools(RESOURCE, &token)?);
+        let inspected = Self::read_status(server, &token);
+        if matches!(inspected, Err(Error::Expired | Error::Rejected)) {
+            self.logout(vault)?;
+        }
+        inspected
+    }
+    fn read_status(server: &mut impl Server, token: &[u8]) -> Result<Status, Error> {
+        if token.is_empty() {
+            return Err(Error::Expired);
+        }
+        let tools = Tools::discover(&server.tools(RESOURCE, token)?);
         let workspace = if tools.workspaces {
-            Some(server.selected_workspace(&token)?).filter(|s| !s.trim().is_empty())
+            Some(server.selected_workspace(token)?).filter(|s| !s.trim().is_empty())
         } else {
             None
         };

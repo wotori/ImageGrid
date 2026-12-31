@@ -124,6 +124,12 @@ impl Catalog {
         Ok(selected)
     }
 }
+fn optional(value: Result<Option<String>, Error>) -> Result<Option<String>, Error> {
+    match value {
+        Err(Error::Rejected | Error::Unsupported(_)) => Ok(None),
+        other => other,
+    }
+}
 impl Work<'_> {
     pub fn details(&self, r: &mut impl Reader) -> Result<Details, Error> {
         let tools = r.tools();
@@ -134,13 +140,13 @@ impl Work<'_> {
         };
         for row in &self.placements {
             if tools.prompt && d.prompt.is_none() {
-                d.prompt = r.prompt(row)?
+                d.prompt = optional(r.prompt(row))?
             }
             if tools.source && d.source.is_none() {
-                d.source = r.source(row)?
+                d.source = optional(r.source(row))?
             }
             if tools.details && d.model.is_none() {
-                d.model = r.model(row)?
+                d.model = optional(r.model(row))?
             }
         }
         Ok(d)
@@ -207,11 +213,15 @@ impl Reader for Example {
         self.pages.get(key).cloned().ok_or(Error::Invalid)
     }
     fn prompt(&mut self, row: &Row) -> Result<Option<String>, Error> {
-        Ok(self
+        let value = self
             .entry("get_project_asset_prompt", row)?
             .details
             .prompt
-            .clone())
+            .clone();
+        if value.is_none() {
+            return Err(Error::Rejected);
+        }
+        Ok(value)
     }
     fn source(&mut self, row: &Row) -> Result<Option<String>, Error> {
         Ok(self
