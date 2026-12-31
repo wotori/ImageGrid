@@ -123,6 +123,31 @@ An existing child is never replaced. Cancellation is cooperative while staging
 and verifying the data. Once the final rename starts it cannot be recalled.
 See [delivery and private copies](export.md) for the corresponding CLI commands.
 
+## Selection canvas
+
+Open a local project with a selection and choose **Холст**. The built-in
+browser examples have no persistent canvas. Opening older projects for editing
+upgrades the database to schema 11. Work on a copy when testing.
+
+| Task | Control |
+| --- | --- |
+| Place a reference | Click a thumbnail to center it or drag it to the desired spot. Pick a ribbon to filter the shelf. The orange button adds new images from this page. |
+| Find an image | Click an already placed thumbnail, or use the shortcut for the focused image. Select one image and click **В ленте ↗** to reveal it in the selection. |
+| Move the view | Drag empty space, hold Space and drag over a card, or use the middle button. Zoom with the wheel or the zoom buttons. |
+| See the whole composition | Double-click the background or use **Вписать всё**. Double-click an object to fit it. F fits the selection or the whole canvas. |
+| Move several cards | Shift-click, or Shift-drag a box from empty space. Drag the selection to move it. Drag the lower right handle to resize. Use arrows to nudge and Shift for larger steps. |
+| Arrange and annotate | Group with Cmd/Ctrl+G and ungroup with Shift added. Rotate photos by quarter turns. Add a note with **＋ Заметка**. Arrange two or more selected objects or the full board. |
+| Undo a change | Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z use a 50-step history for this canvas session. Delete removes a placement. The underlying item stays in the library. |
+
+Wait for **На диске** before quitting. If a save fails, retry it or explicitly
+discard pending edits. A conflicting change requires reopening the canvas to
+inspect the saved version. There is no automatic merge. The camera, selection
+outline and undo history reset when leaving the canvas.
+
+If **Продолжить** cannot verify a recent folder within five seconds, choose
+**Открыть проект…** and select the folder in the system dialog. The timeout
+applies to the read-only identity check. A late reply cannot open a project.
+
 ## Visual projects
 
 ![A selected poster with two references in the visual project editor](qa/m2-studio.png)
@@ -193,7 +218,7 @@ native application. See [S3](qa/M4-mock.md) for reproduction and limits.
 ## Verification
 
 Run `npm run e2e` with Google Chrome installed. The Playwright flows exercise the
-browser examples and a simulated delayed native reply. The [S2](qa/M2.md), [S3](qa/M4-mock.md) and [S4](qa/M3.md) tests
+browser examples and a simulated delayed native reply. The [S2](qa/M2.md), [S3](qa/M4-mock.md), [S4](qa/M3.md) and [canvas](qa/Canvas.md) tests
 also build native test binaries using the offline Cargo cache.
 They require Python 3 and the desktop build prerequisites. Run `cargo test --locked` in
 `src-tauri` for the native adapter, project switching, preview and recovery tests.

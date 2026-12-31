@@ -78,6 +78,17 @@ remains blocked. The application cannot access a real account.
 [S3 evidence and screenshots](docs/qa/M4-mock.md) cover the controlled
 [Higgsfield replay](docs/generation/higgsfield.md). Live generation stays disabled.
 
+### Spatial canvas preview · additional work outside the original 59 tasks
+
+| Work | Evidence |
+| --- | --- |
+| Store one layout per selection and protect revisions | Schema 11, validated references, private copy and restore |
+| Edit references on a free canvas and return to the same selection | Shelf, zoom, arrange, groups, notes and session undo |
+| Exercise restart, conflict recovery and warm pan | [Canvas walkthrough and limits](docs/qa/Canvas.md) |
+
+Follow-up testing covers large original files, memory pressure and physical
+trackpads on all three platforms. M5 remains the distribution gate.
+
 ### M5 · Reliability and distribution (0/6)
 
 - [ ] R01 Run S5 migration, disk failure and recovery tests · after Q02, K11

@@ -26,6 +26,10 @@ filenames, orientation correction, a fresh PNG encoding and a SHA-256 digest.
 Only append `--originals` if you intend to disclose the original photo files and
 their embedded metadata. That switch never includes the rest of a transcript.
 
+Canvas layouts, notes and group membership stay out of public image deliveries.
+Both forms of private project copy include these records as of schema 11.
+Treat a private copy as sensitive even if the public selection is safe to share.
+
 ## Continue on another computer
 
 ```sh
@@ -70,7 +74,7 @@ price offers remain in memory and cannot be restored.
 
 On the home screen use **Восстановить историю…**, choose the archive, then choose
 a parent for a fresh project. The archive itself has no live project database.
-Sealed schema 8–10 catalogs require matching reports, object hashes, graph and
+Sealed schema 8–11 catalogs require matching reports, object hashes, graph and
 selection constraints. Older copies migrate in an isolated folder. All jobs from either type of private copy
 are historical, even if a slot was still waiting for its receipt. Branch from
 an image to start a new draft. Reconnect any missing originals before archiving.

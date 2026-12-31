@@ -157,3 +157,20 @@ not infer a refund from an error, a missing response or a cancellation request.
 Historical rows do not consume the destination's budget. Use the supported
 portable copy or archive restore for a new instance. A raw filesystem clone
 also copies instance identity and is unsuitable for independent job processing.
+
+## Selection canvases
+
+[Schema 11](../../crates/storage/migrations/011_canvases.sql) adds an optional
+ordered layout to each selection. Existing selections start with an empty
+canvas. An image placement points to one existing item in the selection.
+Notes have independent IDs. Geometry and stacking order belong to the layout.
+Grouping requires at least two members. Changing a layout never reorders the
+sequence, updates a ribbon or writes an original.
+
+The desktop keeps the camera, gesture preview and undo stack local. On a
+completed edit it submits a snapshot with the last acknowledged project
+revision. The writer validates the references, layout size, groups and
+geometry in one transaction. A changed snapshot increments the revision once.
+The client serializes writes and coalesces pending edits. After a lost reply,
+it accepts a fresh read only if every node, including its order, matches
+the attempted write. Copies validate layouts against the destination project.

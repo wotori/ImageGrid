@@ -7,6 +7,17 @@ A rejected poster can still be the source of the final palette.
 The [roadmap](TODO.md) tracks the work. Start with the [acceptance scenarios](docs/scenarios.md)
 and [project boundaries](docs/adr/001-boundaries.md).
 
+## Compare the finalists on a canvas
+
+A2 has the right silhouette. A1 has the better palette. Put both on the
+canvas, pin a note beside them and jump back to A2 in the Final ribbon.
+Changing the layout leaves your ranking and the originals alone.
+
+![Two lighthouse posters and an art direction note on a selection canvas](docs/qa/canvas.png)
+
+Open a local project and choose **Холст**. Each selection has its own layout.
+[Try the controls](docs/desktop.md#selection-canvas) or [review the tests and limits](docs/qa/Canvas.md).
+
 ## Follow a poster back to its sources
 
 ![The final poster beside its palette reference, with both prompts](docs/qa/m2-history.png)
