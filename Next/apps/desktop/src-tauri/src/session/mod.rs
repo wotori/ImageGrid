@@ -84,6 +84,7 @@ pub struct Session {
     project: Mutex<Project>,
     index: Mutex<imagegrid_storage::board::Index>,
     closed: AtomicBool,
+    pub delivery: crate::delivery::Jobs,
     pub media: crate::media::Media,
 }
 
@@ -97,7 +98,13 @@ pub fn explain(err: Error) -> String {
                 .collect::<Vec<_>>()
                 .join("\n");
         }
-        Error::Io(e) if e.kind() == std::io::ErrorKind::Interrupted => "Импорт отменён.",
+        Error::Io(e) if e.kind() == std::io::ErrorKind::Interrupted => "Операция отменена.",
+        Error::Io(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            "Это имя занято. Укажите новую папку."
+        }
+        Error::Io(e) if e.kind() == std::io::ErrorKind::StorageFull => {
+            "Недостаточно места на диске."
+        }
         Error::Missing => "Карточка или отбор не найдены.",
         Error::UnsafePath => "Недоступная папка или ссылка.",
         Error::UnsupportedSchema(_) => "Неизвестная версия проекта.",
@@ -143,6 +150,7 @@ impl Workspace {
             project: Mutex::new(project),
             index: Mutex::new(index),
             closed: AtomicBool::new(false),
+            delivery: Default::default(),
             media: Default::default(),
         });
         let mut active = self.0.lock().map_err(|_| CLOSED)?;

@@ -549,3 +549,20 @@ dialog .actions {
 dialog textarea {
 	resize: vertical;
 }
+
+dialog p {
+	margin: 12px 0;
+	font-size: 15px;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+dialog .warning,
+dialog [role='alert'] {
+	color: #ffb081;
+}
+dialog select {
+	max-width: 100%;
+}
+dialog button {
+	white-space: normal;
+}

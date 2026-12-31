@@ -169,3 +169,69 @@ fn filtered_board_preserves_focus_order_and_source_neighbors() {
     assert_eq!(b.source, [Some("05".into()), Some("07".into())]);
     assert_eq!(b.lanes[2].ids, ["09", "02", "06"]);
 }
+
+#[test]
+fn export_jobs_are_session_scoped_and_never_accept_paths() {
+    use imagegrid_desktop::delivery::{Job, Target, folder_name};
+    use imagegrid_storage::export::Format;
+    assert!(folder_name("Серия 12"));
+    for name in [
+        "",
+        "..",
+        ".",
+        "/tmp/demo",
+        "a/b",
+        "C:\\work",
+        "../b",
+        "name.",
+    ] {
+        assert!(!folder_name(name))
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("project");
+    let dest = tmp.path().join("out");
+    init(&dir);
+    let ws = Workspace::default();
+    let key = ws.open(&dir, false).unwrap().session;
+    let session = ws.get(&key).unwrap();
+    for (i, id) in ["02", "06", "09"].iter().enumerate() {
+        let mut cmd = movement(id, 2 + i as u64, "final");
+        cmd["edit"]["item"] = json!(id);
+        send(&ws, &key, cmd).unwrap();
+    }
+    let start = |id: &str| Job::begin(session.clone(), id.into(), 5).unwrap();
+    let target = || Target::Final {
+        selection: "teaser".into(),
+        format: Format::List,
+        presentation: false,
+    };
+    let first = start("first");
+    assert_eq!(first.preview(Some("teaser")).unwrap().count, 3);
+    assert!(session.delivery.cancel("first"));
+    assert!(first.write(&dest, target()).is_err());
+    assert!(!dest.exists());
+    drop(first);
+    let second = start("second");
+    assert!(!session.delivery.cancel("first"));
+    second.write(&dest, target()).unwrap();
+    assert!(!session.delivery.cancel("second"));
+    let raw = std::fs::read(dest.join("manifest.json")).unwrap();
+    let manifest: Value = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(
+        manifest["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| &row["id"])
+            .collect::<Vec<_>>(),
+        ["02", "06", "09"]
+    );
+    drop(second);
+    assert!(start("duplicate").write(&dest, target()).is_err());
+    assert_eq!(std::fs::read(dest.join("manifest.json")).unwrap(), raw);
+    let last = start("last");
+    ws.close(&key);
+    let other = tmp.path().join("stale");
+    assert!(last.write(&other, Target::Portable).is_err());
+    assert!(!other.exists());
+}

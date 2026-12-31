@@ -13,6 +13,9 @@
     "allow-confirm-import",
     "allow-cancel-import",
     "allow-thumbnail",
-    "allow-relink"
+    "allow-relink",
+    "allow-export-preview",
+    "allow-export-project",
+    "allow-cancel-export"
   ]
 }

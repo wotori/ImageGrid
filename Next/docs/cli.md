@@ -90,7 +90,7 @@ hard links, journal recovery and verified backups before schema upgrades. Inputs
 local. Once imported, disconnecting the original directory does not affect review.
 
 Supply a stable, project-unique ID and the original revision for edits that may need retry.
-Repeat the exact `--id ... --revision ... move|undo|redo ...` request after losing its
+Repeat the exact `--id ... --revision ... move|annotate|order|undo|redo ...` request after losing its
 response. An exact retry returns the saved receipt with `replayed: true`, even if a later
 edit changed the project. Read the current view separately. Without this prefix the CLI
 chooses a fresh ID and reads the current revision. Never retry an unkeyed undo blindly.

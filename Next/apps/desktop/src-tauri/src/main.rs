@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use imagegrid_desktop::session::{Reply, Request, Workspace};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+mod export;
 mod files;
 mod recent;
 
@@ -77,6 +78,9 @@ fn main() {
             recent_project,
             close_project,
             request,
+            export::export_preview,
+            export::export_project,
+            export::cancel_export,
             files::watch_drop,
             files::choose_inputs,
             files::confirm_import,

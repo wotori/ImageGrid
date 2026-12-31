@@ -16,7 +16,7 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] F03 Build a reproducible Rust workspace and a minimal CLI · after F01
 - [x] F04 Reproduce the fixtures and map the Classic test suite · after F02, F03
 
-### M1 · Local selection (16/18)
+### M1 · Local selection (17/18)
 
 - [x] K01 Model stable sources, whole items, time ranges and sequence order · after F02, F03, F04
 - [x] K02 Give each selection independent ribbons, placement and focus · after K01
@@ -34,7 +34,7 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] D04 Virtualize ribbons and expose both navigation modes · after D02, K02, K03
 - [x] D05 Switch selections and provide reversible keyboard actions · after D03, D04, K04, K07
 - [x] K13 Persist annotations, bookmarks and custom presentation order · after K07, D02, K09, K12
-- [ ] D06 Export from the desktop without overwriting existing files · after D05, K12, K13
+- [x] D06 Export from the desktop without overwriting existing files · after D05, K12, K13
 - [ ] Q01 Compare CLI and desktop results for both S1 collections · after K09, K13, D06
 
 ### M2 · Visual projects and offline generation (0/13)

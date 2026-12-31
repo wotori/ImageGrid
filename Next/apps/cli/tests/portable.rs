@@ -155,3 +155,77 @@ fn same_name_images_are_distinct_and_metadata_is_opt_in() {
         LEFT
     );
 }
+
+#[test]
+fn export_preview_pins_revision_and_cancellation_removes_staged_photos() {
+    use imagegrid_storage::{
+        export::{Format, Guard, Step},
+        project::{Access, Error, Project},
+    };
+    let tmp = setup();
+    let d = tmp.path();
+    fs::write(d.join("a.png"), LEFT).unwrap();
+    fs::write(d.join("b.png"), RIGHT).unwrap();
+    let ids = run(d, "import p photos a.png b.png", true);
+    let ids: Vec<_> = ids["added"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_str().unwrap())
+        .collect();
+    run(
+        d,
+        &format!("move p teaser final {} {}", ids[0], ids[1]),
+        true,
+    );
+    let json = run(d, "export p teaser final list --list", true);
+    assert_eq!(json["items"].as_array().unwrap().len(), 5);
+    assert_eq!(fs::read_dir(d.join("list")).unwrap().count(), 1);
+    assert!(json["items"][3].get("file").is_none());
+    run(d, "export p teaser final invalid --list --originals", false);
+    let p = Project::open(&d.join("p"), Access::ReadOnly).unwrap();
+    let preview = p.export_preview(Some("teaser"), &Guard::default()).unwrap();
+    assert_eq!((preview.count, preview.photos, preview.missing), (5, 2, 0));
+    assert_eq!(p.export_preview(None, &Guard::default()).unwrap().count, 14);
+    let guard = Guard {
+        revision: Some(p.metadata().unwrap().revision),
+        proceed: &|_| {
+            !fs::read_dir(d).unwrap().flatten().any(|e| {
+                e.file_name().to_string_lossy().starts_with(".ig-export-")
+                    && e.path().join("payload/frame-000013.png").exists()
+            })
+        },
+    };
+    let dest = d.join("cancelled");
+    assert!(
+        matches!(p.deliver("teaser","final",&dest,Format::Png,false,&guard),Err(Error::Io(e)) if e.kind()==std::io::ErrorKind::Interrupted)
+    );
+    assert!(!dest.exists());
+    assert!(
+        !fs::read_dir(d)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with(".ig-export-"))
+    );
+    let before_publish = Guard {
+        revision: None,
+        proceed: &|step| step != Step::Publish,
+    };
+    assert!(
+        matches!(p.portable_checked(&dest,&before_publish),Err(Error::Io(e)) if e.kind()==std::io::ErrorKind::Interrupted)
+    );
+    assert!(!dest.exists());
+    run(d, "move p teaser material 06", true);
+    assert!(matches!(
+        p.deliver("teaser", "final", &dest, Format::List, false, &guard),
+        Err(Error::Conflict { .. })
+    ));
+    assert!(!dest.exists());
+    fs::rename(d.join("p/objects"), d.join("offline")).unwrap();
+    assert_eq!(
+        p.export_preview(Some("teaser"), &Guard::default())
+            .unwrap()
+            .missing,
+        3
+    );
+}

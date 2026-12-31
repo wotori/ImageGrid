@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Export } from './export/Export'
 import { Annotations } from './annotations/Annotations'
 import { defaults, type Options } from './bridge/client'
 import { Selections } from './selections/Selections'
@@ -165,6 +166,13 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 								: 'На диске'}{' '}
 					· {view.count} карточек
 				</span>
+				{!view.example && (
+					<Export
+						key={view.session + view.revision}
+						view={view}
+						disabled={pending || !!failed}
+					/>
+				)}
 				<label className="zoom">
 					Масштаб{' '}
 					<input

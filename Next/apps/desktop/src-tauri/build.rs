@@ -10,6 +10,9 @@ fn main() {
         "cancel_import",
         "thumbnail",
         "relink",
+        "export_preview",
+        "export_project",
+        "cancel_export",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app)).unwrap();
 }

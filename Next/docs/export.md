@@ -13,6 +13,11 @@ an abandoned `.ig-export-*` directory. Inspect before removing anything.
 "$ig" export city teaser final screening
 ```
 
+Add `--list` for JSON only, including the IDs and positions of photos without
+their bytes. This still checks the originals. Add `--presentation` to use the
+saved order instead of the default source order. The position field always
+refers to the source. These modes are also in the [desktop dialog](desktop.md).
+
 Open `screening/manifest.json`. IDs, one-based source positions and half-open time
 intervals identify just the selected lines. Their titles and text are inline. No full
 interview, original filenames, tags, comments or generation data accompany the cut.

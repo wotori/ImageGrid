@@ -49,7 +49,58 @@ fn write_verified(path: &Path, data: &[u8]) -> Result<String, Error> {
     Ok(digest)
 }
 
-fn stage(dest: &Path, build: impl FnOnce(&Path) -> Result<Value, Error>) -> Result<Value, Error> {
+/// A single, exclusive publication point follows all verification and staging.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Writing,
+    Publish,
+}
+pub struct Guard<'a> {
+    pub revision: Option<u64>,
+    pub proceed: &'a dyn Fn(Step) -> bool,
+}
+impl Default for Guard<'_> {
+    fn default() -> Self {
+        Self {
+            revision: None,
+            proceed: &|_| true,
+        }
+    }
+}
+impl Guard<'_> {
+    fn check(&self, step: Step) -> Result<(), Error> {
+        if !(self.proceed)(step) {
+            return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+        }
+        Ok(())
+    }
+    fn start(&self, current: u64) -> Result<(), Error> {
+        if self.revision.is_some_and(|r| r != current) {
+            return Err(Error::Conflict { current });
+        }
+        self.check(Step::Writing)
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    List,
+    Png,
+    Originals,
+}
+
+#[derive(serde::Serialize, Debug)]
+pub struct Preview {
+    pub count: i64,
+    pub missing: usize,
+    pub photos: i64,
+}
+
+fn stage(
+    dest: &Path,
+    guard: &Guard<'_>,
+    build: impl FnOnce(&Path) -> Result<Value, Error>,
+) -> Result<Value, Error> {
     let name = dest.file_name().ok_or(Error::UnsafePath)?;
     let parent = dest
         .parent()
@@ -79,6 +130,7 @@ fn stage(dest: &Path, build: impl FnOnce(&Path) -> Result<Value, Error>) -> Resu
     write_verified(&payload.join("manifest.json"), &data)?;
     #[cfg(unix)]
     File::open(&payload)?.sync_all()?;
+    guard.check(Step::Publish)?;
     publish(&payload, &dest)?;
     #[cfg(unix)]
     File::open(parent)?.sync_all()?;
@@ -86,6 +138,49 @@ fn stage(dest: &Path, build: impl FnOnce(&Path) -> Result<Value, Error>) -> Resu
 }
 
 impl Project {
+    /// None selects the complete private project. Count missing *sources*
+    /// once, even when several selected quotes belong to one transcript.
+    pub fn export_preview(
+        &self,
+        selection: Option<&str>,
+        guard: &Guard<'_>,
+    ) -> Result<Preview, Error> {
+        let tx = self.db.unchecked_transaction()?;
+        guard.start(metadata(&tx)?.revision)?;
+        if let Some(id) = selection
+            && !tx
+                .prepare("SELECT 1 FROM selections WHERE id=?1")?
+                .exists([id])?
+        {
+            return Err(Error::Missing);
+        }
+        let mut query = tx.prepare(
+            "SELECT s.id,count(i.id),count(i.id)-count(i.start_ms)
+            FROM sources s LEFT JOIN items i ON i.source_id=s.id
+            LEFT JOIN placements p ON p.item_id=i.id AND p.selection_id=?1
+            WHERE ?1 IS NULL OR p.ribbon_id='final' GROUP BY s.id",
+        )?;
+        let mut rows = query.query([selection])?;
+        let mut result = Preview {
+            count: 0,
+            missing: 0,
+            photos: 0,
+        };
+        while let Some(row) = rows.next()? {
+            guard.check(Step::Writing)?;
+            result.count += row.get::<_, i64>(1)?;
+            result.photos += row.get::<_, i64>(2)?;
+            match self.original(&row.get::<_, String>(0)?) {
+                Ok(_) => {}
+                Err(Error::Missing | Error::DamagedBlob | Error::UnsafePath | Error::Io(_)) => {
+                    result.missing += 1
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(result)
+    }
+
     pub fn export_ribbon(
         &self,
         selection: &str,
@@ -93,18 +188,32 @@ impl Project {
         dest: &Path,
         originals: bool,
     ) -> Result<Value, Error> {
-        self.export_ordered(selection, ribbon, dest, originals, false)
+        self.deliver(
+            selection,
+            ribbon,
+            dest,
+            if originals {
+                Format::Originals
+            } else {
+                Format::Png
+            },
+            false,
+            &Guard::default(),
+        )
     }
-    pub fn export_ordered(
+    pub fn deliver(
         &self,
         selection: &str,
         ribbon: &str,
         dest: &Path,
-        originals: bool,
+        format: Format,
         presentation: bool,
+        guard: &Guard<'_>,
     ) -> Result<Value, Error> {
         let tx = self.db.unchecked_transaction()?;
         let meta = metadata(&tx)?;
+        guard.start(meta.revision)?;
+        let originals = format == Format::Originals;
         let s = session::load(&tx, &meta.id, selection)?;
         let ribbon = RibbonId::new(ribbon)?;
         let members = if presentation {
@@ -115,7 +224,7 @@ impl Project {
         if members.is_empty() {
             return Err(Error::InvalidInput("Ribbon is empty".into()));
         }
-        stage(dest, |folder| {
+        stage(dest, guard, |folder| {
             fs::create_dir(folder)?;
             let mut rows = Vec::new();
             let mut checked = HashSet::new();
@@ -124,6 +233,7 @@ impl Project {
                 FROM items i JOIN item_details d ON d.item_id=i.id WHERE i.id=?1",
             )?;
             for item in &members {
+                guard.check(Step::Writing)?;
                 let pos = s.sequence().position(item).ok_or(Error::InvalidProject)? + 1;
                 let mut query = details.query([item.as_str()])?;
                 let row = query.next()?.ok_or(Error::InvalidProject)?;
@@ -137,6 +247,10 @@ impl Project {
                     entry["endMs"] = json!(row.get::<_, i64>(2)?);
                     entry["title"] = json!(row.get::<_, String>(3)?);
                     entry["text"] = json!(row.get::<_, String>(4)?);
+                } else if format == Format::List {
+                    if checked.insert(source.clone()) {
+                        self.original(&source)?;
+                    }
                 } else {
                     let mut data = Vec::new();
                     self.original(&source)?
@@ -169,8 +283,12 @@ impl Project {
     /// Build a fresh instance using a positive list of domain tables. This
     /// excludes caches, unknown tables, SQLite free pages and sidecar files.
     pub fn portable(&self, dest: &Path) -> Result<Value, Error> {
+        self.portable_checked(dest, &Guard::default())
+    }
+    pub fn portable_checked(&self, dest: &Path, guard: &Guard<'_>) -> Result<Value, Error> {
         let tx = self.db.unchecked_transaction()?;
         let meta = metadata(&tx)?;
+        guard.start(meta.revision)?;
         if meta.schema != SCHEMA {
             return Err(Error::UnsupportedSchema(meta.schema));
         }
@@ -186,12 +304,13 @@ impl Project {
             return Err(Error::DamagedBlob);
         }
         let id = Uuid::new_v4().to_string();
-        stage(dest, |folder| {
+        stage(dest, guard, |folder| {
             let mut target = Project::create(folder, &id, &meta.title)?;
             let mut objects = tx.prepare("SELECT digest,bytes FROM blobs ORDER BY digest")?;
             let mut rows = objects.query([])?;
             let mut files = Vec::new();
             while let Some(row) = rows.next()? {
+                guard.check(Step::Writing)?;
                 let blob = blobs::Blob {
                     digest: row.get(0)?,
                     bytes: row
@@ -225,7 +344,7 @@ impl Project {
                 "imported_sources",
                 "item_details",
             ] {
-                copy_rows(&tx, &copy, table)?;
+                copy_rows(&tx, &copy, table, guard)?;
             }
             copy.execute("UPDATE project SET revision=?1", [meta.revision as i64])?;
             copy.commit()?;
@@ -235,6 +354,7 @@ impl Project {
                 return Err(Error::InvalidProject);
             }
             for sel in restored.selections()? {
+                guard.check(Step::Writing)?;
                 restored.snapshot(&sel.id)?;
             }
             let database = blobs::copy(File::open(folder.join(DATABASE))?, io::sink())?;
@@ -249,13 +369,19 @@ impl Project {
 // Both databases have the same schema. SQL identifiers come only from the
 // static allowlist above. Old command receipts retain their origin project ID,
 // so a delayed retry from the original instance cannot edit the restored one.
-fn copy_rows(from: &Connection, to: &Connection, table: &str) -> Result<(), Error> {
+fn copy_rows(
+    from: &Connection,
+    to: &Connection,
+    table: &str,
+    guard: &Guard<'_>,
+) -> Result<(), Error> {
     let mut query = from.prepare(&format!("SELECT * FROM {table}"))?;
     let count = query.column_count();
     let marks = vec!["?"; count].join(",");
     let mut insert = to.prepare(&format!("INSERT INTO {table} VALUES({marks})"))?;
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
+        guard.check(Step::Writing)?;
         let fields = (0..count)
             .map(|i| row.get::<_, Field>(i))
             .collect::<Result<Vec<_>, _>>()?;
@@ -271,7 +397,7 @@ mod tests {
     fn collision_after_staging_never_replaces_even_an_empty_folder() {
         let root = tempfile::tempdir().unwrap();
         let dest = root.path().join("taken");
-        let err = stage(&dest, |payload| {
+        let err = stage(&dest, &Guard::default(), |payload| {
             fs::create_dir(payload)?;
             fs::create_dir(&dest)?;
             Ok(json!({}))
@@ -294,7 +420,7 @@ mod tests {
     fn full_disk_during_build_does_not_publish() {
         let root = tempfile::tempdir().unwrap();
         assert!(
-            stage(&root.path().join("out"), |folder| {
+            stage(&root.path().join("out"), &Guard::default(), |folder| {
                 fs::create_dir(folder)?;
                 fs::write(folder.join("partial"), b"partial")?;
                 Err(io::Error::from(io::ErrorKind::StorageFull).into())

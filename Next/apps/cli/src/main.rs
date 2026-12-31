@@ -29,7 +29,7 @@ Usage: imagegrid-next [--help | --version | demo [ID] | review [actions...] | pr
   move DIR SELECTION RIBBON ID...  Move one or more items as one edit
   undo DIR SELECTION               Reverse the last edit in that selection
   redo DIR SELECTION               Reapply the last undone edit
-  export DIR SELECTION RIBBON DEST [--originals] [--presentation]  Deliver the selected items
+  export DIR SELECTION RIBBON DEST [--originals | --list] [--presentation]  Deliver the selected items
   portable DIR DEST                Copy the private project into a new instance
   verify DIR                       Check originals and report unfinished files
 

@@ -19,7 +19,10 @@ the same interaction with posters.
 The browser preview above uses synthetic examples. The native window also offers
 **Новый проект** and **Открыть проект…**. Import JPEG, PNG or a JSON transcript and
 review the file counts before committing. Local project edits survive closing the
-window. Use the [CLI](docs/export.md) to deliver one ribbon or make a private copy.
+window. Press Shift+Up to promote an item, F2 to isolate its ribbon and Escape
+to return. Add tags or save a presentation order without losing the source context.
+Use **Экспорт…** or the [CLI](docs/export.md) to deliver a final selection or
+make a private project copy.
 
 [See the latest verification results and remaining platform checks](docs/qa/desktop-import.md).
 

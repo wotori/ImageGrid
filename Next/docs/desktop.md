@@ -88,6 +88,21 @@ cache capped at 60 entries and 16 MiB. To repair a missing local original, selec
 card and click **Связать файл…**. Choose a byte-identical file. The original source
 directory is unnecessary after import. A corrupted existing file is never overwritten.
 
+## Export from a local project
+
+Choose **Экспорт…**. The final includes all cards in the active selection's final
+ribbon, including those hidden by a tag filter. Check its count and any unavailable
+sources. The default writes a JSON list in source order. The order checkbox uses
+the saved presentation. Choose PNG delivery or explicitly opt into originals
+with possible EXIF. The separate **Копия проекта** option includes all selections,
+private notes, history and originals. The offline examples are temporary and have
+no filesystem export.
+
+Name a new folder, click **Выбрать место…** and select its parent outside a project.
+An existing child is never replaced. Cancellation is cooperative while staging
+and verifying the data. Once the final rename starts it cannot be recalled.
+See [delivery and private copies](export.md) for the corresponding CLI commands.
+
 Run `npm run e2e` with Google Chrome installed. The Playwright flows exercise the
 browser examples and a simulated delayed native reply. Run `cargo test --locked` in
 `src-tauri` for the native adapter, project switching, preview and recovery tests.
