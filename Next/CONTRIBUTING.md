@@ -25,3 +25,6 @@ Use synthetic inputs and a fresh temporary directory for file-based tests. For e
 `tempfile.TemporaryDirectory()` in Python, pass its path as the working directory to the test process
 and clean up only that fixture. Never point tests at a real archive. Scripts use Python 3.9+
 with the standard library unless specified. The Classic baseline check needs the pinned Git tag.
+
+Run `python3 contracts/check.py` for the [v1 contract examples](docs/adr/002-contracts.md).
+These tests exercise message validation and expected behavior independently of the Rust model.

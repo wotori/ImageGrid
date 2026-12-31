@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {"$ref": "#/$defs/Move"},
+    {"$ref": "#/$defs/StartLocalRun"},
+    {"$ref": "#/$defs/ApproveQuote"},
+    {"$ref": "#/$defs/Receipt"},
+    {"$ref": "#/$defs/Rejection"},
+    {"$ref": "#/$defs/Change"}
+  ],
+  "$defs": {
+    "Id": {"type": "string", "minLength": 1},
+    "Counter": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "Ids": {"type": "array", "items": {"$ref": "#/$defs/Id"}, "uniqueItems": true},
+    "Fragment": {
+      "type": "object",
+      "required": ["id", "source_id", "startMs", "endMs"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/Id"},
+        "source_id": {"$ref": "#/$defs/Id"},
+        "startMs": {"$ref": "#/$defs/Counter"},
+        "endMs": {"$ref": "#/$defs/Counter"}
+      }
+    },
+    "Move": {
+      "type": "object",
+      "required": ["schema", "project_id", "selection_id", "command_id", "expected_revision", "operation", "item_id", "target_ribbon_id"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": 1},
+        "project_id": {"$ref": "#/$defs/Id"},
+        "selection_id": {"$ref": "#/$defs/Id"},
+        "command_id": {"$ref": "#/$defs/Id"},
+        "expected_revision": {"$ref": "#/$defs/Counter"},
+        "operation": {"const": "move"},
+        "item_id": {"$ref": "#/$defs/Id"},
+        "target_ribbon_id": {"$ref": "#/$defs/Id"}
+      }
+    },
+    "StartLocalRun": {
+      "type": "object",
+      "required": ["schema", "project_id", "selection_id", "command_id", "expected_revision", "operation", "run_id", "snapshot_id"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": 1},
+        "project_id": {"$ref": "#/$defs/Id"},
+        "selection_id": {"$ref": "#/$defs/Id"},
+        "command_id": {"$ref": "#/$defs/Id"},
+        "expected_revision": {"$ref": "#/$defs/Counter"},
+        "operation": {"const": "start_local_run"},
+        "run_id": {"$ref": "#/$defs/Id"},
+        "snapshot_id": {"$ref": "#/$defs/Id"}
+      }
+    },
+    "ApproveQuote": {
+      "type": "object",
+      "required": ["schema", "project_id", "selection_id", "command_id", "expected_revision", "operation", "quote_id", "approval_id"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": 1},
+        "project_id": {"$ref": "#/$defs/Id"},
+        "selection_id": {"$ref": "#/$defs/Id"},
+        "command_id": {"$ref": "#/$defs/Id"},
+        "expected_revision": {"$ref": "#/$defs/Counter"},
+        "operation": {"const": "approve_quote"},
+        "quote_id": {"$ref": "#/$defs/Id"},
+        "approval_id": {"$ref": "#/$defs/Id"}
+      }
+    },
+    "Receipt": {
+      "type": "object",
+      "required": ["schema", "project_id", "selection_id", "command_id", "revision", "affected_ids"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": 1},
+        "project_id": {"$ref": "#/$defs/Id"},
+        "selection_id": {"$ref": "#/$defs/Id"},
+        "command_id": {"$ref": "#/$defs/Id"},
+        "revision": {"$ref": "#/$defs/Counter"},
+        "affected_ids": {"$ref": "#/$defs/Ids"},
+        "slot_ids": {"$ref": "#/$defs/Ids"},
+        "reservation": {
+          "type": "object",
+          "required": ["amount", "unit"],
+          "additionalProperties": false,
+          "properties": {
+            "amount": {"$ref": "#/$defs/Counter"},
+            "unit": {"$ref": "#/$defs/Id"}
+          }
+        }
+      }
+    },
+    "Rejection": {
+      "type": "object",
+      "required": ["schema", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": 1},
+        "command_id": {"$ref": "#/$defs/Id"},
+        "revision": {"$ref": "#/$defs/Counter"},
+        "error": {"enum": ["unsupported_schema", "invalid_command", "wrong_context", "command_id_conflict", "revision_conflict", "source_unavailable", "approval_invalid", "over_budget"]}
+      }
+    },
+    "Change": {
+      "type": "object",
+      "required": ["schema", "project_id", "selection_id", "session_id", "revision", "affected_ids"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": 1},
+        "project_id": {"$ref": "#/$defs/Id"},
+        "selection_id": {"$ref": "#/$defs/Id"},
+        "session_id": {"$ref": "#/$defs/Id"},
+        "revision": {"$ref": "#/$defs/Counter"},
+        "affected_ids": {"$ref": "#/$defs/Ids"}
+      }
+    }
+  }
+}

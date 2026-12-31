@@ -1,0 +1,12 @@
+{
+  "command": {
+    "schema": 1, "project_id": "port", "selection_id": "final-art",
+    "command_id": "start-C-001", "expected_revision": 12,
+    "operation": "start_local_run", "run_id": "C", "snapshot_id": "snapshot-C"
+  },
+  "reply": {
+    "schema": 1, "project_id": "port", "selection_id": "final-art",
+    "command_id": "start-C-001", "revision": 13, "affected_ids": ["C"],
+    "slot_ids": ["C1"]
+  }
+}

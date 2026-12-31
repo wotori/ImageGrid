@@ -1,0 +1,12 @@
+{
+  "command": {
+    "schema": 1, "project_id": "budget-test", "selection_id": "final-art",
+    "command_id": "approve-001", "expected_revision": 4,
+    "operation": "approve_quote", "quote_id": "quote-1", "approval_id": "approval-1"
+  },
+  "reply": {
+    "schema": 1, "project_id": "budget-test", "selection_id": "final-art",
+    "command_id": "approve-001", "revision": 5, "affected_ids": ["approval-1"],
+    "reservation": {"amount": 40, "unit": "test-credit"}
+  }
+}

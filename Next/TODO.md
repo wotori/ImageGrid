@@ -9,10 +9,10 @@ No checkbox authorizes external access, a payment or a release.
 
 See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/scenarios.md).
 
-### M0 · Foundations (2/4)
+### M0 · Foundations (3/4)
 
 - [x] F01 Isolate Next and pin the Classic comparison baseline
-- [ ] F02 Define v1 commands, responses, conflict rules and event scope · after F01
+- [x] F02 Define v1 commands, responses, conflict rules and event scope · after F01
 - [x] F03 Build a reproducible Rust workspace and a minimal CLI · after F01
 - [ ] F04 Reproduce the fixtures and map the Classic test suite · after F02, F03
 

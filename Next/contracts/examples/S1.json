@@ -1,0 +1,19 @@
+{
+  "command": {
+    "schema": 1, "project_id": "city", "selection_id": "teaser",
+    "command_id": "move-06-001", "expected_revision": 17,
+    "operation": "move", "item_id": "06", "target_ribbon_id": "final"
+  },
+  "reply": {
+    "schema": 1, "project_id": "city", "selection_id": "teaser",
+    "command_id": "move-06-001", "revision": 18, "affected_ids": ["06"]
+  },
+  "event": {
+    "schema": 1, "project_id": "city", "selection_id": "teaser",
+    "session_id": "view-1", "revision": 18, "affected_ids": ["06"]
+  },
+  "fragments": [
+    {"id": "a", "source_id": "interview-01", "startMs": 1000, "endMs": 4000},
+    {"id": "b", "source_id": "interview-01", "startMs": 3000, "endMs": 5000}
+  ]
+}
