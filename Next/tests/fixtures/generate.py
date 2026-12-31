@@ -35,24 +35,29 @@ def encode(value):
 
 
 def generate(root):
+    source = S1.read_bytes()
+    scenario = json.loads(source)
+    expected_ids = [f"{i:02}" for i in range(1, 13)]
+    for dataset in ("posters", "interview"):
+        if [item["id"] for item in scenario[dataset]["items"]] != expected_ids:
+            raise ValueError(f"{dataset} must contain 01 through 12 in order")
     # Exclusive creation protects existing directories, even if they look empty.
     root.mkdir()
-    scenario = json.loads(S1.read_text(encoding="utf-8"))
     files = {}
 
     def add(name, data):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        with path.open("xb") as file:
+            file.write(data)
         files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
 
     interview = scenario["interview"]
     add("transcript/demo.json", encode({
         key: interview[key] for key in ("source", "durationMs", "items")
     }))
-    items = scenario["posters"]["items"]
-    for index, item in enumerate(items, start=1):
-        add(f"posters/{item['id']}.png", poster(index))
+    for index in range(1, 13):
+        add(f"posters/{index:02}.png", poster(index))
     for index, directory in enumerate(("a", "b"), start=1):
         add(f"edge/{directory}/Один кадр % #.png", poster(index))
     add("edge/cases.json", encode({
@@ -62,10 +67,11 @@ def generate(root):
     }))
     result = {
         "seed": SEED,
-        "source_sha256": hashlib.sha256(S1.read_bytes()).hexdigest(),
+        "source_sha256": hashlib.sha256(source).hexdigest(),
         "files": files,
     }
-    (root / "manifest.json").write_bytes(encode(result))
+    with (root / "manifest.json").open("xb") as file:
+        file.write(encode(result))
     return result
 
 
