@@ -111,6 +111,7 @@ fn edit(args: &[OsString], request: Option<(&str, u64)>) -> Result<Value, Error>
 
 fn dispatch(args: &[OsString]) -> Result<Value, Error> {
     match args {
+        [op, rest @ ..] if op == "classic" => super::classic::run(rest),
         [op, ..]
             if op == "export" || op == "portable" || op == "history" || op == "restore-history" =>
         {

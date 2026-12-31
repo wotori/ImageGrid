@@ -63,8 +63,8 @@ impl Project {
         let selection = active.map(|s| s.id.clone());
         let focus = active.and_then(|s| s.focus.clone());
         let count: i64 = tx.query_row(
-            "SELECT count(*) FROM sequence_items WHERE sequence_id='main'",
-            [],
+            "SELECT count(*) FROM sequence_items WHERE sequence_id=COALESCE((SELECT sequence_id FROM selections WHERE id=?1),'main')",
+            [&selection],
             |r| r.get(0),
         )?;
         let offset = match (offset, focus.as_deref()) {
@@ -72,9 +72,9 @@ impl Project {
             (None, Some(id)) => {
                 let before: i64 = tx.query_row(
                     "SELECT count(*) FROM sequence_items
-                    WHERE sequence_id='main' AND ordinal < (SELECT ordinal FROM sequence_items
-                    WHERE sequence_id='main' AND item_id=?1)",
-                    [id],
+                    WHERE sequence_id=(SELECT sequence_id FROM selections WHERE id=?2) AND ordinal < (SELECT ordinal FROM sequence_items
+                    WHERE sequence_id=(SELECT sequence_id FROM selections WHERE id=?2) AND item_id=?1)",
+                    params![id,selection],
                     |r| r.get(0),
                 )?;
                 before / PAGE * PAGE
@@ -88,7 +88,7 @@ impl Project {
                  FROM sequence_items q JOIN items i ON i.id=q.item_id
                  LEFT JOIN item_details d ON d.item_id=q.item_id
                  LEFT JOIN placements p ON p.selection_id=?1 AND p.item_id=q.item_id
-                 WHERE q.sequence_id='main' ORDER BY q.ordinal LIMIT ?2 OFFSET ?3",
+                 WHERE q.sequence_id=COALESCE((SELECT sequence_id FROM selections WHERE id=?1),'main') ORDER BY q.ordinal LIMIT ?2 OFFSET ?3",
             )?;
             query
                 .query_map(params![selection, PAGE, offset], |r| {

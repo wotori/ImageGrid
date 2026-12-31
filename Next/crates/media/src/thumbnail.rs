@@ -7,11 +7,18 @@ pub struct Thumbnail {
     pub png: Vec<u8>,
 }
 pub fn render(bytes: Arc<[u8]>, side: u32) -> Result<Thumbnail, Error> {
+    render_rotated(bytes, side, None)
+}
+pub fn render_rotated(
+    bytes: Arc<[u8]>,
+    side: u32,
+    rotation: Option<u16>,
+) -> Result<Thumbnail, Error> {
     if !(32..=512).contains(&side) {
         return Err(Error::TooLarge);
     }
     let format = decode::format(&bytes)?;
-    let (image, orientation) = decode::oriented(bytes, format)?;
+    let (image, orientation) = decode::with_rotation(bytes, format, rotation)?;
     let reduced = if image.width() > side || image.height() > side {
         image.thumbnail(side, side)
     } else {

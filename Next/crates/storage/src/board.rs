@@ -58,7 +58,7 @@ impl Index {
         let mut stmt = db.prepare(
             "SELECT q.item_id, CASE WHEN ?1 IS NULL THEN 'material' ELSE p.ribbon_id END
           FROM sequence_items q LEFT JOIN placements p ON p.selection_id=?1 AND p.item_id=q.item_id
-          WHERE q.sequence_id='main' ORDER BY q.ordinal",
+          WHERE q.sequence_id=COALESCE((SELECT sequence_id FROM selections WHERE id=?1),'main') ORDER BY q.ordinal",
         )?;
         let mut rows = stmt.query([&key.2])?;
         while let Some(row) = rows.next()? {

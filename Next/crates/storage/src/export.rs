@@ -96,7 +96,7 @@ pub struct Preview {
     pub photos: i64,
 }
 
-fn stage(
+pub(crate) fn stage(
     dest: &Path,
     guard: &Guard<'_>,
     build: impl FnOnce(&Path) -> Result<Value, Error>,
@@ -269,8 +269,13 @@ impl Project {
                         "png"
                     };
                     if !originals {
-                        let image =
-                            decode::decode(data.into(), format).map_err(|_| Error::DamagedBlob)?;
+                        let image = decode::with_rotation(
+                            data.into(),
+                            format,
+                            self.rotation(item.as_str())?,
+                        )
+                        .map(|pair| pair.0)
+                        .map_err(|_| Error::DamagedBlob)?;
                         data = decode::png(&image).map_err(|_| Error::DamagedBlob)?;
                     }
                     let name = format!("frame-{pos:06}.{ext}");
@@ -369,6 +374,10 @@ impl Project {
                 "run_refs",
                 "slots",
                 "run_events",
+                "classic_import",
+                "classic_images",
+                "external_works",
+                "external_placements",
             ] {
                 copy_rows(&tx, &copy, table, guard)?;
             }

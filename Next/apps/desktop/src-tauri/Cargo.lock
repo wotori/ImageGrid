@@ -1409,6 +1409,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "imagegrid-compat"
+version = "0.1.0"
+dependencies = [
+ "cap-std",
+ "imagegrid-media",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "imagegrid-core"
 version = "0.1.0"
 dependencies = [
@@ -1473,6 +1484,7 @@ name = "imagegrid-storage"
 version = "0.1.0"
 dependencies = [
  "cap-std",
+ "imagegrid-compat",
  "imagegrid-core",
  "imagegrid-creative",
  "imagegrid-media",

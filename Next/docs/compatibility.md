@@ -33,3 +33,35 @@ cargo test --locked --offline -p imagegrid-compat --test reader
 The script also opens the fixture in the headless Viewer and resolves both
 lazy collections. Its storage, formats and collections suites are the reference
 for interrupted saves, file shapes and time cutoffs.
+
+## Preview and transfer
+
+Use a fresh destination outside the source. Pick a date returned by the first
+command. The example uses the newest fixture revision.
+
+```sh
+ig=target/debug/imagegrid-next
+shoot="tests/fixtures/classic31/Trip.ImageGrid backup"
+"$ig" classic revisions "$shoot"
+"$ig" classic preview "$shoot/.ImageGrid" 20261231080000102
+"$ig" classic import "$shoot" 20261231080000102 ./trip-next
+"$ig" classic source ./trip-next
+"$ig" show ./trip-next classic-p1
+```
+
+The source command reads the frozen layout, per-image rotation, tag maps
+and ID correspondence from Next. Each transfer has new item IDs. Collections
+keep their own order, focus and membership as independent selections. Ordinary
+new imports join the main sequence. The editable board maps the top and bottom
+ribbons to Final and Material, with any middle ribbons in Candidates. A single
+ribbon becomes Material. The original ribbon IDs, base, order and group membership
+remain in the frozen snapshot. Hidden group members become accessible in
+Material. Nested groups fail validation. A mark becomes a `marked` tag and a
+bookmark becomes a selection bookmark.
+
+Missing originals leave labeled cards with no substitute file. Restore the
+originals in the source and import again into a fresh destination for a complete
+copy. The Next relink operation requires a previously verified digest.
+Additional fields such as flips and preview maps are reported. Exporting original
+bytes preserves the input as stored. Rendered thumbnails, PNG deliveries and
+new attachments honor the imported rotation.

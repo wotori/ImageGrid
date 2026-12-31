@@ -346,6 +346,7 @@ name = "imagegrid-storage"
 version = "0.1.0"
 dependencies = [
  "cap-std",
+ "imagegrid-compat",
  "imagegrid-core",
  "imagegrid-creative",
  "imagegrid-media",

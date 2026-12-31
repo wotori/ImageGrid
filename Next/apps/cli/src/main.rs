@@ -1,4 +1,5 @@
 mod annotations;
+mod classic;
 mod demo;
 mod export;
 mod local;
@@ -30,6 +31,10 @@ Usage: imagegrid-next [--help | --version | demo [ID] | review [actions...] | pr
   undo DIR SELECTION               Reverse the last edit in that selection
   redo DIR SELECTION               Reapply the last undone edit
   export DIR SELECTION RIBBON DEST [--originals | --list] [--presentation]  Deliver the selected items
+  classic revisions SHOOT          List revision cutoffs without writing
+  classic preview SHOOT DATE       Describe the selected Classic 3.1 revision
+  classic import SHOOT DATE DEST   Import into an unused directory outside the shoot
+  classic source DIR               Read the preserved Classic layout and ID mapping
   history DIR ITEM DEST            Seal a private archive with a readable lineage
   restore-history ARCHIVE DEST     Verify and restore into a fresh instance
   portable DIR DEST                Copy the private project into a new instance

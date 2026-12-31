@@ -39,7 +39,7 @@ fn limits(width: u32, height: u32, bytes: u64) -> Result<(), Error> {
     Ok(())
 }
 
-fn read(bytes: &[u8], format: Format) -> Result<(DynamicImage, u8), Error> {
+fn read(bytes: &[u8], format: Format, rotation: Option<u16>) -> Result<(DynamicImage, u8), Error> {
     let fmt = match format {
         Format::Png if bytes.ends_with(b"IEND\xaeB\x60\x82") => ImageFormat::Png,
         Format::Jpeg if bytes.ends_with(&[0xff, 0xd9]) => ImageFormat::Jpeg,
@@ -56,7 +56,17 @@ fn read(bytes: &[u8], format: Format) -> Result<(DynamicImage, u8), Error> {
     limits(w, h, decoder.total_bytes())?;
     let orientation = decoder.orientation().map_err(classify)?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(classify)?;
-    image.apply_orientation(orientation);
+    if let Some(angle) = rotation {
+        image = match angle {
+            0 => image,
+            90 => image.rotate90(),
+            180 => image.rotate180(),
+            270 => image.rotate270(),
+            _ => return Err(Error::Invalid),
+        };
+    } else {
+        image.apply_orientation(orientation);
+    }
     Ok((image, orientation.to_exif()))
 }
 
@@ -105,10 +115,18 @@ pub fn decode(bytes: Arc<[u8]>, format: Format) -> Result<DynamicImage, Error> {
 }
 
 pub fn oriented(bytes: Arc<[u8]>, format: Format) -> Result<(DynamicImage, u8), Error> {
+    with_rotation(bytes, format, None)
+}
+/// Classic's stored rotation already includes the EXIF rotation.
+pub fn with_rotation(
+    bytes: Arc<[u8]>,
+    format: Format,
+    rotation: Option<u16>,
+) -> Result<(DynamicImage, u8), Error> {
     if bytes.len() > MAX_BYTES {
         return Err(Error::TooLarge);
     }
-    bounded(TIMEOUT, move || read(&bytes, format))
+    bounded(TIMEOUT, move || read(&bytes, format, rotation))
 }
 
 pub fn format(bytes: &[u8]) -> Result<Format, Error> {

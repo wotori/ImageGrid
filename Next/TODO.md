@@ -53,10 +53,10 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] P08 Separate final delivery from a full creative archive · after P07, D06
 - [x] Q02 Reopen the S2 project offline and trace both branches · after Q01, P08
 
-### M3 · Compatibility and import (1/6)
+### M3 · Compatibility and import (2/6)
 
 - [x] K10 Read a Classic 3.1 revision without modifying the index · after K01, F04
-- [ ] K11 Map supported Classic data into a new project via the CLI · after K09, K10, K13
+- [x] K11 Map supported Classic data into a new project via the CLI · after K09, K10, K13
 - [ ] D07 Preview and import Classic data from the desktop · after K11, D05
 - [ ] H05 Verify MCP authentication and tool discovery with read-only access · after H01, D02
 - [ ] H06 Import existing Higgsfield work and available prompts · after H04, H05, D01, P07

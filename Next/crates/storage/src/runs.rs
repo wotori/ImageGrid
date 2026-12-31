@@ -185,7 +185,8 @@ impl Project {
         }
         let bytes = self.photo_bytes(&r.item)?;
         let format = media::format(&bytes).map_err(|_| Error::DamagedBlob)?;
-        let decoded = media::decode(bytes.into(), format).map_err(|_| Error::DamagedBlob)?;
+        let (decoded, _) = media::with_rotation(bytes.into(), format, self.rotation(&r.item)?)
+            .map_err(|_| Error::DamagedBlob)?;
         Ok(Some(media::png(&decoded).map_err(|_| Error::DamagedBlob)?))
     }
     pub fn prepare_run(&self) -> Result<RunSnapshot, Error> {
@@ -288,7 +289,7 @@ impl Project {
  FROM sequence_items q JOIN items i ON i.id=q.item_id
  JOIN item_details d ON d.item_id=i.id JOIN placements p ON p.item_id=i.id AND p.selection_id=?1
  LEFT JOIN slots s ON s.item=i.id
- WHERE q.sequence_id='main' AND i.start_ms IS NULL AND
+ WHERE q.sequence_id=p.sequence_id AND i.start_ms IS NULL AND
  (?2='all' OR (?2='results' AND s.run IS NOT NULL) OR (?2='sources' AND s.run IS NULL) OR s.run=?2)
  ORDER BY q.ordinal LIMIT 25 OFFSET ?3",
         )?;

@@ -98,9 +98,9 @@ impl Project {
     /// Source order is append-only. A later selection never changes this order.
     pub fn items(&self) -> Result<Vec<ItemInfo>, Error> {
         let mut stmt = self.db.prepare(
-            "SELECT i.id,i.source_id,s.label,d.title,d.body,i.start_ms,i.end_ms,s.width,s.height
+            "SELECT i.id,i.source_id,COALESCE(s.label,d.title),d.title,d.body,i.start_ms,i.end_ms,s.width,s.height
           FROM sequence_items q JOIN items i ON i.id=q.item_id
-          JOIN item_details d ON d.item_id=i.id JOIN imported_sources s ON s.source_id=i.source_id
+          JOIN item_details d ON d.item_id=i.id LEFT JOIN imported_sources s ON s.source_id=i.source_id
           WHERE q.sequence_id='main' ORDER BY q.ordinal",
         )?;
         Ok(stmt

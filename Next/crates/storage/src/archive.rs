@@ -228,7 +228,7 @@ fn manifest(
 ) -> Result<Value, Error> {
     let meta = p.metadata()?;
     Ok(
-        json!({"kind":"history","version":1,"schema":SCHEMA,"id":meta.id,"revision":meta.revision,
+        json!({"kind":"history","version":1,"schema":meta.schema,"id":meta.id,"revision":meta.revision,
         "simulated":true,"focus":item,"database":CATALOG,"sha256":db.digest,"bytes":db.bytes,
         "objects":objects,"reports":{(INDEX):index,(TRACE):text}}),
     )
@@ -262,7 +262,7 @@ impl Project {
             .map_err(|_| Error::InvalidBackup)?;
         ensure(
             supplied["kind"] == "history"
-                && supplied["schema"] == SCHEMA
+                && (supplied["schema"] == 8 || supplied["schema"] == SCHEMA)
                 && supplied["database"] == CATALOG,
         )?;
         let focus = supplied["focus"].as_str().ok_or(Error::InvalidBackup)?;
@@ -274,7 +274,7 @@ impl Project {
         )?;
         ensure(supplied["sha256"] == db.digest && supplied["bytes"] == db.bytes)?;
         let mut p = Project::open(tmp.path(), Access::ReadOnly)?;
-        ensure(p.metadata()?.schema == SCHEMA)?;
+        ensure(supplied["schema"] == p.metadata()?.schema)?;
         p.root = root;
         let mut q =
             p.db.prepare("SELECT digest,bytes FROM blobs ORDER BY digest")?;
@@ -298,6 +298,13 @@ impl Project {
         )?;
         // Copy through the current schema, rechecking object hashes, graph
         // constraints and selection state before the only publish operation.
+        if p.metadata()?.schema < SCHEMA {
+            drop(rows);
+            drop(q);
+            let mut upgraded = Project::open(tmp.path(), Access::ReadWrite)?;
+            upgraded.root = p.root;
+            return upgraded.portable(dest);
+        }
         p.portable(dest)
     }
 }

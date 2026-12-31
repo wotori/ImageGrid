@@ -2,6 +2,7 @@
 mod archive;
 pub mod blobs;
 pub mod board;
+pub mod classic;
 pub mod creative;
 pub mod export;
 pub mod import;
