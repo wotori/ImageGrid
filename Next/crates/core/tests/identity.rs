@@ -101,7 +101,7 @@ fn duplicate_keys_and_positions_are_rejected() {
 }
 
 #[test]
-fn storage_relocation_cannot_rekey_items_or_change_order() {
+fn model_keys_and_source_order_are_independent_of_external_locators() {
     let a = item("a", None);
     let mut b = item("b", None);
     b.source = SourceId::new("other").unwrap();
