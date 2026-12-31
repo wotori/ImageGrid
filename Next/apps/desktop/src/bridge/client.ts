@@ -1,3 +1,4 @@
+import type { Board } from '../context/navigation'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import s1 from '../../../../tests/scenarios/S1.json'
 
@@ -11,6 +12,7 @@ export interface Card {
 	ribbon: string
 }
 export interface View {
+	board?: Board
 	session: string
 	project: string
 	title: string

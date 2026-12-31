@@ -29,6 +29,22 @@ fn hundred_thousand_items_have_a_bounded_wire_window() {
     }
 
     p.focus(1, "test", Some("card-099991")).unwrap();
+    let mut index = Default::default();
+    let w = p.board(&mut index, None).unwrap();
+    assert_eq!(w.cards.len(), 20);
+    assert_eq!(
+        w.board.unwrap().source,
+        [Some("card-099990".into()), Some("card-099992".into())]
+    );
+    let db = Connection::open(path.join(DATABASE)).unwrap();
+    db.execute_batch("UPDATE placements SET ribbon_id='final' WHERE item_id IN ('card-000002','card-099991','card-099999');
+        UPDATE project SET revision=revision+1;").unwrap();
+    let w = p.board(&mut index, None).unwrap();
+    assert!(w.cards.len() <= 60);
+    assert_eq!(
+        w.board.unwrap().lanes[2].ids,
+        ["card-000002", "card-099991", "card-099999"]
+    );
     drop(p);
     let restored = Project::open(&path, Access::ReadOnly)
         .unwrap()

@@ -29,6 +29,8 @@ pub struct Window {
     pub offset: i64,
     pub count: i64,
     pub cards: Vec<Card>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub board: Option<crate::board::Board>,
 }
 
 impl Project {
@@ -110,6 +112,7 @@ impl Project {
             offset,
             count,
             cards,
+            board: None,
         })
     }
 }

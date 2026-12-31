@@ -63,6 +63,7 @@ pub struct Workspace(Arc<Mutex<Option<Arc<Session>>>>);
 pub struct Session {
     pub key: String,
     project: Mutex<Project>,
+    index: Mutex<imagegrid_storage::board::Index>,
     closed: AtomicBool,
     pub media: crate::media::Media,
 }
@@ -115,11 +116,13 @@ impl Workspace {
                 .create_selection(0, "main", "Основной")
                 .map_err(explain)?;
         }
-        let view = project.focused_window(None).map_err(explain)?;
+        let mut index = Default::default();
+        let view = project.board(&mut index, None).map_err(explain)?;
         let key = Uuid::new_v4().to_string();
         let session = Arc::new(Session {
             key: key.clone(),
             project: Mutex::new(project),
+            index: Mutex::new(index),
             closed: AtomicBool::new(false),
             media: Default::default(),
         });
@@ -162,7 +165,7 @@ impl Workspace {
             let mut replayed = false;
             let mut selection = req.selection;
             let id = || selection.as_deref().ok_or(Error::Missing);
-            let follow_focus = matches!(req.action, Action::Focus { .. } | Action::Edit { .. });
+            let legacy_page = matches!(req.action, Action::Window) && req.offset != 0;
             let result = match req.action {
                 Action::State | Action::Window => Ok(()),
                 Action::Focus { revision, item } => p.focus(revision, id()?, item.as_deref()),
@@ -210,10 +213,11 @@ impl Workspace {
             if !conflict {
                 result?;
             }
-            let view = if follow_focus && !replayed && !conflict {
-                p.focused_window(selection.as_deref())?
-            } else {
+            let view = if legacy_page {
                 p.window(selection.as_deref(), req.offset.into())?
+            } else {
+                let mut index = session.index.lock().map_err(|_| Error::InvalidProject)?;
+                p.board(&mut index, selection.as_deref())?
             };
             Ok(Reply {
                 session: req.session,

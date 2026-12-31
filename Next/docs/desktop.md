@@ -31,9 +31,14 @@ for its main window. No filesystem, shell, HTTP or external opener plugin is ena
 **Новый проект** creates an unused directory with an empty selection. Opening a
 project for editing can trigger a [verified upgrade](adr/003-storage.md).
 Choose an existing selection, click a card, then choose its destination in the
-bottom bar. Undo and redo apply to that selection. The arrows above the ribbons
-page through source order in groups of up to 60 items. Ribbon counts cover the
-current page. Window virtualization and complete keyboard navigation are later tasks.
+bottom bar. Undo and redo apply to that selection. Each ribbon shows its full count. Rust sends up to 20
+cards per ribbon, centered on the current focus or its source neighborhood.
+The client mounts the visible cards plus up to two on either side. Use the
+scale slider to change card width. A check mark identifies the current card.
+
+Use Left and Right within the current ribbon. Home and End reach its first and
+last cards. The buttons marked with source neighbors and the physical bracket
+keys step through original sequence order. Escape returns to the starting card.
 
 Each opening has a fresh native session. No web request accepts a local path.
 Rust rejects closed sessions and returns a fresh window on revision conflict. The

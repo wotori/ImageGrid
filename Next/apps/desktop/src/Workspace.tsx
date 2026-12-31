@@ -1,8 +1,11 @@
 import { useRef, useState } from 'react'
 import { Inputs } from './import/Inputs'
-import { Thumbnail } from './import/Thumbnail'
+
 import { invoke } from '@tauri-apps/api/core'
-import { Artwork } from './Artwork'
+import { Ribbon } from './ribbons/Ribbon'
+import { localBoard, direction } from './context/navigation'
+import { Context } from './context/Context'
+import { useKeys } from './shortcuts/keys'
 import {
 	accepts,
 	names,
@@ -13,11 +16,6 @@ import {
 	type Edit,
 } from './bridge/client'
 
-function time(ms: number) {
-	const minutes = Math.floor(ms / 60000)
-	const seconds = ((ms % 60000) / 1000).toFixed(3).replace(/\.000$/, '')
-	return String(minutes).padStart(2, '0') + ':' + (ms % 60000 < 10000 ? '0' : '') + seconds
-}
 export function Workspace({ initial, api }: { initial: View; api: Client }) {
 	const [view, setView] = useState(initial)
 	const [message, setMessage] = useState('')
@@ -60,7 +58,47 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 		send({ op: 'edit', revision: view.revision, id: crypto.randomUUID(), edit })
 	const focus = (item: string | null, selection = view.selection) =>
 		send({ op: 'focus', revision: view.revision, item }, selection)
-	const selected = view.cards.find((c) => c.id === view.focus)
+	const [zoom, setZoom] = useState(214)
+	const [origin, setOrigin] = useState<string | null>(null)
+	const board = view.board ?? localBoard(view)
+	const cards = new Map(view.cards.map((c) => [c.id, c]))
+	const selected = view.focus ? cards.get(view.focus) : undefined
+	const lane = board.lanes.find((l) => l.ribbon === selected?.ribbon)
+	function source(id: string) {
+		if (!origin) setOrigin(view.focus)
+		void focus(id)
+	}
+	function back() {
+		if (origin) void focus(origin)
+		setOrigin(null)
+	}
+	useKeys((event) => {
+		if (pending || !lane || !view.selection || event.metaKey || event.ctrlKey || event.shiftKey)
+			return false
+		const code = event.code || event.key
+		if (code === 'Escape' && origin) {
+			back()
+			return true
+		}
+		if (code === 'BracketLeft' || code === 'BracketRight') {
+			const id = board.source[code === 'BracketLeft' ? 0 : 1]
+			if (id) source(id)
+			return true
+		}
+		const target =
+			code === 'Home'
+				? lane.first
+				: code === 'End'
+					? lane.last
+					: code === 'ArrowLeft'
+						? direction(lane, view.focus, -1)
+						: code === 'ArrowRight'
+							? direction(lane, view.focus, 1)
+							: false
+		if (target === false) return false
+		if (target) void focus(target)
+		return true
+	})
 	return (
 		<main className="workspace">
 			<div className="title">
@@ -71,7 +109,10 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 							key={s.id}
 							aria-pressed={view.selection === s.id}
 							disabled={pending}
-							onClick={() => focus(null, s.id)}
+							onClick={() => {
+								setOrigin(null)
+								void focus(null, s.id)
+							}}
 						>
 							{s.name}
 						</button>
@@ -97,23 +138,16 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 					{view.example ? 'Пример' : pending ? 'Сохранение…' : 'На диске'} · {view.count}{' '}
 					карточек
 				</span>
-				{view.count > 60 && (
-					<>
-						<button
-							disabled={pending || view.offset === 0}
-							onClick={() => send({ op: 'window' }, view.selection, view.offset - 60)}
-						>
-							←
-						</button>
-						{view.offset + 1}–{view.offset + view.cards.length}
-						<button
-							disabled={pending || view.offset + 60 >= view.count}
-							onClick={() => send({ op: 'window' }, view.selection, view.offset + 60)}
-						>
-							→
-						</button>
-					</>
-				)}
+				<label className="zoom">
+					Масштаб{' '}
+					<input
+						type="range"
+						min="150"
+						max="310"
+						value={zoom}
+						onChange={(e) => setZoom(Number(e.target.value))}
+					/>
+				</label>
 				<button onClick={() => send({ op: 'state' })} disabled={pending}>
 					Обновить
 				</button>
@@ -129,58 +163,30 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 				)}
 			</div>
 			{message && <div role="alert">{message}</div>}
+			{view.selection && view.count > 0 && (
+				<Context
+					board={board}
+					go={source}
+					back={origin ? back : undefined}
+					pending={pending}
+				/>
+			)}
 			{view.count ? (
-				[...ribbons].reverse().map((r, i) => {
-					const cards = view.cards.filter((c) => c.ribbon === r)
-					return (
-						<section key={r}>
-							<h2>
-								{names[2 - i]} <small>{cards.length}</small>
-							</h2>
-							<div className="strip">
-								{cards.map((c) => (
-									<button
-										key={c.id}
-										className="card"
-										disabled={pending || !view.selection}
-										aria-pressed={c.id === view.focus}
-										onClick={() => focus(c.id)}
-									>
-										{c.text ? (
-											<>
-												<span className="time">
-													{time(c.startMs!)} – {time(c.endMs!)}
-												</span>
-												<span className="quote">{c.text}</span>
-											</>
-										) : view.example ? (
-											<Artwork kind="posters" variant={Number(c.id)} />
-										) : (
-											<Thumbnail
-												key={view.session + c.id + version}
-												session={view.session}
-												item={c.id}
-											/>
-										)}
-										<b>
-											<small>
-												{c.id.startsWith('photo-')
-													? c.id.slice(6, 12)
-													: c.id.slice(0, 8)}
-											</small>
-											{c.title}
-										</b>
-									</button>
-								))}
-								{!cards.length && (
-									<span className="placeholder">
-										Нет карточек на этой странице
-									</span>
-								)}
-							</div>
-						</section>
-					)
-				})
+				[...board.lanes]
+					.reverse()
+					.map((row, i) => (
+						<Ribbon
+							key={row.ribbon}
+							name={names[2 - i]}
+							view={view}
+							cards={cards}
+							lane={row}
+							size={zoom}
+							version={version}
+							pending={pending}
+							go={focus}
+						/>
+					))
 			) : (
 				<p className="empty">В проекте пока нет карточек</p>
 			)}
