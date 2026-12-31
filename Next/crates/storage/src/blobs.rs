@@ -22,7 +22,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     s
 }
 
-fn copy(mut reader: impl Read, mut sink: impl Write) -> Result<Blob, Error> {
+pub(crate) fn copy(mut reader: impl Read, mut sink: impl Write) -> Result<Blob, Error> {
     let mut sha = Sha256::new();
     let mut buf = [0; 65536];
     let mut bytes = 0;

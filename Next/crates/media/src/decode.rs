@@ -39,7 +39,7 @@ fn limits(width: u32, height: u32, bytes: u64) -> Result<(), Error> {
     Ok(())
 }
 
-fn read(bytes: &[u8], format: Format) -> Result<DynamicImage, Error> {
+fn read(bytes: &[u8], format: Format) -> Result<(DynamicImage, u8), Error> {
     let fmt = match format {
         Format::Png if bytes.ends_with(b"IEND\xaeB\x60\x82") => ImageFormat::Png,
         Format::Jpeg if bytes.ends_with(&[0xff, 0xd9]) => ImageFormat::Jpeg,
@@ -51,10 +51,13 @@ fn read(bytes: &[u8], format: Format) -> Result<DynamicImage, Error> {
     budget.max_image_height = Some(MAX_SIDE);
     budget.max_alloc = Some(ALLOCATION);
     reader.limits(budget);
-    let decoder = reader.into_decoder().map_err(classify)?;
+    let mut decoder = reader.into_decoder().map_err(classify)?;
     let (w, h) = decoder.dimensions();
     limits(w, h, decoder.total_bytes())?;
-    DynamicImage::from_decoder(decoder).map_err(classify)
+    let orientation = decoder.orientation().map_err(classify)?;
+    let mut image = DynamicImage::from_decoder(decoder).map_err(classify)?;
+    image.apply_orientation(orientation);
+    Ok((image, orientation.to_exif()))
 }
 
 fn classify(err: image::ImageError) -> Error {
@@ -98,10 +101,31 @@ fn bounded<T: Send + 'static>(
 }
 
 pub fn decode(bytes: Arc<[u8]>, format: Format) -> Result<DynamicImage, Error> {
+    oriented(bytes, format).map(|(image, _)| image)
+}
+
+pub fn oriented(bytes: Arc<[u8]>, format: Format) -> Result<(DynamicImage, u8), Error> {
     if bytes.len() > MAX_BYTES {
         return Err(Error::TooLarge);
     }
     bounded(TIMEOUT, move || read(&bytes, format))
+}
+
+pub fn format(bytes: &[u8]) -> Result<Format, Error> {
+    match image::guess_format(bytes) {
+        Ok(ImageFormat::Png) => Ok(Format::Png),
+        Ok(ImageFormat::Jpeg) => Ok(Format::Jpeg),
+        _ => Err(Error::Invalid),
+    }
+}
+
+/// Encode only the decoded pixels. Neither EXIF nor text chunks are copied.
+pub fn png(image: &DynamicImage) -> Result<Vec<u8>, Error> {
+    let mut out = Cursor::new(Vec::new());
+    image
+        .write_to(&mut out, ImageFormat::Png)
+        .map_err(classify)?;
+    Ok(out.into_inner())
 }
 
 #[cfg(test)]

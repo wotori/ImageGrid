@@ -105,6 +105,7 @@ fn edit(args: &[OsString], request: Option<(&str, u64)>) -> Result<Value, Error>
 
 fn dispatch(args: &[OsString]) -> Result<Value, Error> {
     match args {
+        [op, ..] if op == "export" || op == "portable" => super::export::run(args),
         [op, rest @ ..] if op == "project" => {
             let m = super::project::action(rest).ok_or_else(usage)??;
             Ok(json!({"id":m.id,"title":m.title,"revision":m.revision,"schema":m.schema}))

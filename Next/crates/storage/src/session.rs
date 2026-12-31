@@ -157,7 +157,7 @@ pub(crate) fn check_revision(db: &Connection, expected: u64) -> Result<(), Error
     Ok(())
 }
 
-fn load(db: &Connection, project: &str, id: &str) -> Result<Selection, Error> {
+pub(crate) fn load(db: &Connection, project: &str, id: &str) -> Result<Selection, Error> {
     let (seq, base, focus): (String, String, Option<String>) = db
         .query_row(
             "SELECT sequence_id,base_id,focus_id FROM selections WHERE id=?1",

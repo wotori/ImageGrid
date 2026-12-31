@@ -92,3 +92,5 @@ JSON commands write errors to stderr and keep stdout empty on failure.
 
 On a failed import no new cards are committed. A verified file can remain in staging
 or in the unreferenced inventory. Preserve these files while investigating.
+
+See [delivery and private copies](export.md) for the export and portable commands.
