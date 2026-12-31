@@ -28,3 +28,9 @@ with the standard library unless specified. The Classic baseline check needs the
 
 Run `python3 contracts/check.py` for the [v1 contract examples](docs/adr/002-contracts.md).
 These tests exercise message validation and expected behavior independently of the Rust model.
+
+Run `python3 tests/fixtures/generate.py` to regenerate the synthetic data twice in temporary
+directories and compare with the committed SHA-256 manifest. Pass a new directory name to keep
+one generated set. Review any intended changes to the golden data separately.
+Run `node tests/classic/coverage.mjs` to check the [Classic regression map](docs/qa/coverage.md).
+The map includes instructions for repeating the isolated Classic suite against the pinned source.

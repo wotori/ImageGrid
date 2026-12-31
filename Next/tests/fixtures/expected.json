@@ -1,0 +1,22 @@
+{
+  "seed": 1729,
+  "source_sha256": "b324fa4cca19a863acab6df15a8b01498befa0b0fd702c8cf54dcd5bde5e7c07",
+  "files": {
+    "transcript/demo.json": "f41e003dc1fd991a4ade5bd0069104f2ee195b51ffd18ec88087535b54a9c957",
+    "posters/01.png": "ec9f0a574eb1a73e959a6f7f95f86a274c3d924a78d8283ee3a56ad758f24533",
+    "posters/02.png": "ef0d5e9cc3ca3185471d296eb167e8a819a0bc357e59600437caa570c4c426d1",
+    "posters/03.png": "0e657f3a5cfa238f265da7c47132c7f5da07a551613b01198dd87025f4c6e2ac",
+    "posters/04.png": "a2362662e060e7a54044b85bc33bb6a04853fa39c1fc494c750fdce77f5d59bd",
+    "posters/05.png": "1036d7bb7fba8296d3e7e7b1a48fa94b462f610e6e01c4df8d6d78b09d5ec568",
+    "posters/06.png": "6021c7bb795d950a883035be6d553d6e626ab19fefdf0aa0976ff6d1b9f53236",
+    "posters/07.png": "cb91be88a27469182b3070832980a31fb0ac0ab796e6eee7f482d2b099c85b3b",
+    "posters/08.png": "ed1d15fa6227a1d26e21bf81916175229472731809f5a6e96c1a97b183086c07",
+    "posters/09.png": "9dfea49b6750edb6ab7a0f316d43e149174c6ed35f8c4893d32cfec6e804ff16",
+    "posters/10.png": "efe30d1d1a2fb052c7f3e00f3e15cd3526c501339c0384e429020a3016fec2ac",
+    "posters/11.png": "bda78e65c8dcaf43ac83c7f91c39eb798dc86f6971133a7127e9fdf9227483d8",
+    "posters/12.png": "93efa167a8fccb8840f2c2f902811f60a28346a908a431b704b4bb0b8c6df6c8",
+    "edge/a/Один кадр % #.png": "ec9f0a574eb1a73e959a6f7f95f86a274c3d924a78d8283ee3a56ad758f24533",
+    "edge/b/Один кадр % #.png": "ef0d5e9cc3ca3185471d296eb167e8a819a0bc357e59600437caa570c4c426d1",
+    "edge/cases.json": "7caede8fb75b88d66d99ed26608c5e5e7fc468653b2dfab86b7febff0fb9e89c"
+  }
+}
