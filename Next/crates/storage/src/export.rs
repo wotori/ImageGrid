@@ -363,6 +363,7 @@ impl Project {
                 "placements",
                 "annotations",
                 "presentation",
+                "canvases",
                 "briefs",
                 "notebook",
                 "active_view",
@@ -389,6 +390,7 @@ impl Project {
             copy.execute("UPDATE project SET revision=?1", [meta.revision as i64])?;
             copy.execute("UPDATE runs SET historical=1", [])?;
             crate::creative::rebind(&copy, &id)?;
+            crate::canvas::validate_copy(&copy)?;
             copy.commit()?;
             drop(target);
             let restored = Project::open(folder, Access::ReadOnly)?;

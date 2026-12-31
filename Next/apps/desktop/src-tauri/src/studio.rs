@@ -10,6 +10,19 @@ pub(crate) use simulation::Control;
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum StudioCommand {
     Load,
+    Canvas {
+        selection: String,
+    },
+    CanvasShelf {
+        selection: String,
+        ribbon: String,
+        offset: u32,
+    },
+    SaveCanvas {
+        selection: String,
+        revision: u64,
+        nodes: Vec<imagegrid_storage::canvas::Node>,
+    },
     Simulation {
         action: simulation::Action,
     },
@@ -59,6 +72,17 @@ impl Session {
                     .lock()
                     .map_err(|_| Error::InvalidProject)?
                     .handle(p, action)?,
+                Canvas { selection } => json!(p.canvas(&selection)?),
+                CanvasShelf {
+                    selection,
+                    ribbon,
+                    offset,
+                } => json!(p.canvas_shelf(&selection, &ribbon, offset)?),
+                SaveCanvas {
+                    selection,
+                    revision,
+                    nodes,
+                } => json!(p.save_canvas(&selection, revision, &nodes)?),
                 Load => json!({"state":p.studio()?,"model":model()}),
                 Save { revision, book } => json!(p.save_book(revision, &book)?),
                 Publish { revision, restore } => {
