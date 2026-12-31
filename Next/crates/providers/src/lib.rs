@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 pub mod higgsfield;
 pub mod mock;
+pub mod simulation;
 macro_rules! id {
  ($($name:ident),*)=>{$(
  #[derive(Debug,Clone,Hash,PartialEq,Eq,Serialize,Deserialize)]

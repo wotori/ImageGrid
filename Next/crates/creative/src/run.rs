@@ -24,10 +24,16 @@ impl RunSnapshot {
                 s
             })
     }
+    pub fn valid_guarded(&self) -> bool {
+        self.schema == 2
+            && self.scope == imagegrid_providers::simulation::scope()
+            && self.valid_content()
+    }
     pub fn valid_demo(&self) -> bool {
-        self.schema == 1
-            && self.scope == imagegrid_providers::mock::scope()
-            && self.draft.brief == Some(self.brief.id)
+        self.schema == 1 && self.scope == imagegrid_providers::mock::scope() && self.valid_content()
+    }
+    fn valid_content(&self) -> bool {
+        self.draft.brief == Some(self.brief.id)
             && self.request == self.draft.compose(&self.brief.value)
             && self.draft.refs.len() == self.attachments.len()
             && self.draft.refs.len() <= 2

@@ -12,8 +12,9 @@ serde.workspace = true
 imagegrid-providers = {path="../providers"}
 imagegrid-storage = {path="../storage"}
 
-[dev-dependencies]
-tempfile.workspace=true
 imagegrid-creative={path="../creative"}
-serde_json.workspace=true
 uuid = {version = "=1.29.3",features=["v4"]}
+
+[dev-dependencies]
+serde_json.workspace=true
+tempfile.workspace=true

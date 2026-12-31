@@ -1,5 +1,6 @@
 //! The only launch path in the offline build takes a concrete simulator.
 //! A renderer cannot select an adapter, provide credentials or set the price.
+pub mod consent;
 use imagegrid_providers::{
     External, GenerationProvider, JobId, ResultId, Status,
     mock::{self, MockProvider},

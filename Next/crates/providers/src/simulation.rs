@@ -1,0 +1,122 @@
+//! Synthetic remote-like service for S3. No socket, environment, key or live fallback.
+use crate::*;
+pub const UNIT: &str = "test-credit";
+pub const ACCOUNT: &str = "sample-owner";
+pub const SCHEMA: &str = "s3-fixture-v1";
+pub fn scope() -> Scope {
+    Scope {
+        provider: ProviderId("simulated-remote".into()),
+        workspace: WorkspaceId("demo-studio".into()),
+    }
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Scenario {
+    #[default]
+    Normal,
+    Partial,
+    Interrupted,
+    Drift,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Terms {
+    pub scope: Scope,
+    pub account: String,
+    pub unit: String,
+    pub schema: String,
+    pub per_slot: Option<u64>,
+    pub capped: bool,
+    pub parallel: u8,
+    pub batch: u8,
+}
+impl Default for Terms {
+    fn default() -> Self {
+        Self {
+            scope: scope(),
+            account: ACCOUNT.into(),
+            unit: UNIT.into(),
+            schema: SCHEMA.into(),
+            per_slot: Some(10),
+            capped: true,
+            parallel: 2,
+            batch: 1,
+        }
+    }
+}
+impl Terms {
+    pub fn total(&self, count: u8) -> Result<u64, Error> {
+        if self.scope != scope()
+            || self.account != ACCOUNT
+            || self.schema != SCHEMA
+            || self.unit != UNIT
+            || !self.capped
+            || !(1..=4).contains(&count)
+            || !(1..=2).contains(&self.parallel)
+            || self.batch != 1
+        {
+            return Err(Error::Invalid);
+        }
+        self.per_slot
+            .filter(|n| *n > 0)
+            .and_then(|v| v.checked_mul(u64::from(count)))
+            .filter(|n| *n <= i64::MAX as u64)
+            .ok_or(Error::Invalid)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Offer {
+    pub id: String,
+    pub project: String,
+    pub fingerprint: String,
+    pub terms: Terms,
+    pub issued: u64,
+    pub expires: u64,
+    pub total: u64,
+    pub scenario: Scenario,
+}
+impl Offer {
+    pub fn valid(&self, terms: &Terms, count: u8, now: u64) -> bool {
+        &self.terms == terms
+            && terms.total(count) == Ok(self.total)
+            && self.issued <= now
+            && now < self.expires
+            && self.expires <= self.issued.saturating_add(120)
+    }
+}
+/// Audit entries deliberately contain no prompts, bytes or access credentials.
+#[derive(Default)]
+pub struct Simulator {
+    pub terms: Terms,
+    pub now: u64,
+    pub scenario: Scenario,
+    pub calls: Vec<Call>,
+    pub uploads: Vec<(String, usize)>,
+}
+impl GenerationProvider for Simulator {
+    fn catalog(&self) -> Vec<Model> {
+        vec![Model {
+            credits: self.terms.per_slot,
+            ..mock::model()
+        }]
+    }
+    fn attach(&mut self, role: &str, png: &[u8]) -> Result<(), Error> {
+        if !mock::model().roles.iter().any(|r| r == role) || !png.starts_with(b"\x89PNG\r\n\x1a\n")
+        {
+            return Err(Error::Invalid);
+        }
+        self.calls.push(Call::Attach);
+        self.uploads.push((role.to_owned(), png.len()));
+        Ok(())
+    }
+    fn estimate(&mut self, request: &Request) -> Result<Quote, Error> {
+        self.check(request)?;
+        let credits = Some(self.terms.total(request.params.count)?);
+        self.calls.push(Call::Estimate);
+        Ok(Quote {
+            credits,
+            expires: self.now.saturating_add(120),
+        })
+    }
+}

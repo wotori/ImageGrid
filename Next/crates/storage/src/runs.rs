@@ -189,6 +189,13 @@ impl Project {
             .map_err(|_| Error::DamagedBlob)?;
         Ok(Some(media::png(&decoded).map_err(|_| Error::DamagedBlob)?))
     }
+    pub fn checked_attachment(&self, r: &Reference, digest: &str) -> Result<Vec<u8>, Error> {
+        let data = self.attachment(r)?.ok_or(Error::DamagedBlob)?;
+        if blobs::hex(&Sha256::digest(&data)) != digest {
+            return Err(Error::DamagedBlob);
+        }
+        Ok(data)
+    }
     pub fn prepare_run(&self) -> Result<RunSnapshot, Error> {
         let tx = self.db.unchecked_transaction()?;
         let studio = read(&tx)?;

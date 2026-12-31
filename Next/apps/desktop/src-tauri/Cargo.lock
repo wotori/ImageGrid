@@ -1584,9 +1584,11 @@ dependencies = [
 name = "imagegrid-jobs"
 version = "0.1.0"
 dependencies = [
+ "imagegrid-creative",
  "imagegrid-providers",
  "imagegrid-storage",
  "serde",
+ "uuid",
 ]
 
 [[package]]
