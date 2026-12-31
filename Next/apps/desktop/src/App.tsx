@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useState } from 'react'
 import { client, desktop, examples, type Client, type Example, type View } from './bridge/client'
 import { Workspace } from './Workspace'
+import { Classic } from './import-classic/Classic'
 import { Artwork } from './Artwork'
 
 export function App({ api = client, native = desktop }: { api?: Client; native?: boolean }) {
@@ -66,6 +67,7 @@ export function App({ api = client, native = desktop }: { api?: Client; native?:
 						{native && (
 							<div className="actions">
 								<button onClick={() => open()}>Открыть проект…</button>
+								<Classic open={setView} />
 								<button onClick={() => open(undefined, false, false, true)}>
 									Восстановить историю…
 								</button>

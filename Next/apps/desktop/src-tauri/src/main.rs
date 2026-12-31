@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use imagegrid_desktop::session::{Reply, Request, Workspace};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+mod compat;
 mod export;
 mod files;
 mod recent;
@@ -110,7 +111,9 @@ async fn studio(
 fn main() {
     tauri::Builder::default()
         .manage(Workspace::default())
+        .manage(imagegrid_desktop::classic::Classic::default())
         .invoke_handler(tauri::generate_handler![
+            compat::classic,
             open_project,
             recent_project,
             close_project,

@@ -1,54 +1,12 @@
 import { test, expect } from '@playwright/test'
-import { execFileSync, spawn } from 'node:child_process'
-import { createInterface } from 'node:readline'
+import { execFileSync } from 'node:child_process'
+import { build, offline, start, connect } from './native'
 import { mkdtempSync, rmSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const scenario: typeof import('../../../tests/scenarios/S2.json') = JSON.parse(
 	readFileSync('../../tests/scenarios/S2.json', 'utf8'),
 )
-
-function build(cwd: string, kind: string, name: string) {
-	const log = execFileSync(
-		'cargo',
-		['build', '--locked', '--offline', '--message-format=json', kind, name],
-		{ cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 },
-	)
-	return log
-		.trim()
-		.split('\n')
-		.map((line) => JSON.parse(line))
-		.find((x) => x.executable).executable as string
-}
-function offline(binary: string, ...args: string[]): [string, string[]] {
-	if (!process.env.IG_S2_NO_NETWORK) return [binary, args]
-	if (process.platform !== 'darwin')
-		throw Error('IG_S2_NO_NETWORK requires sandbox-exec on macOS')
-	return [
-		'/usr/bin/sandbox-exec',
-		['-p', '(version 1)(allow default)(deny network*)', binary, ...args],
-	]
-}
-function start(binary: string, dir: string) {
-	const child = spawn(...offline(binary, dir), { stdio: ['pipe', 'pipe', 'inherit'] })
-	const waiting: ((result: any) => void)[] = []
-	const lines = createInterface({ input: child.stdout })
-	lines.on('line', (line) => waiting.shift()!(JSON.parse(line)))
-	child.on('exit', () => waiting.splice(0).forEach((done) => done({ error: 'process ended' })))
-	return {
-		call: (cmd: string, args: unknown) =>
-			new Promise<any>((resolve) => {
-				waiting.push(resolve)
-				child.stdin.write(JSON.stringify({ cmd, args }) + '\n')
-			}),
-		close: () =>
-			new Promise<void>((resolve) => {
-				if (child.exitCode !== null) return resolve()
-				child.once('exit', () => resolve())
-				child.stdin.end()
-			}),
-	}
-}
 
 test('S2 with the native session and a real process restart', async ({ page }, info) => {
 	test.setTimeout(300_000)
@@ -92,29 +50,7 @@ test('S2 with the native session and a real process restart', async ({ page }, i
 				answer.ok = Buffer.from(answer.ok).toString('base64')
 			return answer
 		})
-		await page.addInitScript(() =>
-			Object.assign(window, {
-				isTauri: true,
-				__TAURI_INTERNALS__: {
-					transformCallback: () => 1,
-					async invoke(cmd: string, args: object) {
-						const { ok, error } = await (window as any).nativeFixture(cmd, args)
-						if (error) throw error
-						return cmd === 'thumbnail'
-							? Uint8Array.from(atob(ok), (c) => c.charCodeAt(0)).buffer
-							: ok
-					},
-				},
-			}),
-		)
-		const outside: string[] = []
-		await page.route('**/*', (route) => {
-			const url = route.request().url()
-			if (url.startsWith('http://127.0.0.1:1421/') || url.startsWith('blob:'))
-				return route.continue()
-			outside.push(url)
-			return route.abort()
-		})
+		const outside = await connect(page)
 		const button = (name: string) => page.getByRole('button', { name, exact: true })
 		const click = (name: string) => button(name).click({ timeout: 8000 })
 		const label = (name: string) => page.getByLabel(name, { exact: true })

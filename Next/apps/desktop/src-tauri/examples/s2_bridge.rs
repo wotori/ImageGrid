@@ -11,6 +11,7 @@ fn main() -> Result<(), String> {
     let dir = std::env::args_os().nth(1).ok_or("Missing test directory")?;
     let path = std::path::Path::new(&dir);
     let ws = Workspace::default();
+    let reader = imagegrid_desktop::classic::Classic::default();
     let mut out = std::io::stdout().lock();
     for input in std::io::stdin().lock().lines() {
         let v: Value = serde_json::from_str(&input.unwrap()).unwrap();
@@ -18,6 +19,23 @@ fn main() -> Result<(), String> {
         let session = args["session"].as_str().unwrap_or_default();
         let call = || -> Result<Value, String> {
             match v["cmd"].as_str().unwrap() {
+                "classic" => {
+                    let a = &args["action"];
+                    let key = a["key"].as_str().unwrap_or_default();
+                    match a["op"].as_str().unwrap() {
+                        "pick" => reader.pick(&path.parent().unwrap().join("shoot")),
+                        "preview" => reader.preview(key, a["date"].as_str().unwrap()),
+                        "cancel" => {
+                            reader.cancel(key);
+                            Ok(Value::Null)
+                        }
+                        "commit" => {
+                            reader.commit(key, a["ticket"].as_str().unwrap(), path)?;
+                            Ok(json!(ws.open(path, false)?))
+                        }
+                        _ => Err("Unknown test operation".into()),
+                    }
+                }
                 "open_project" if args["restore"] == true => {
                     let parent = path.parent().unwrap();
                     let dest = parent.join("restored");

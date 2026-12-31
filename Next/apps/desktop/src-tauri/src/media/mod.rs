@@ -115,9 +115,12 @@ impl Session {
 
     pub fn preview_png(&self, item: &str, side: u32) -> Result<Vec<u8>, String> {
         let _slot = Slot::acquire()?;
-        let (blob,rotation)=self.with_project(|p|Ok((p.item_blob(item)?,p.rotation(item)?)))?;
+        let (blob, rotation) =
+            self.with_project(|p| Ok((p.item_blob(item)?, p.rotation(item)?)))?;
         // Two Classic entries can rotate the same original differently.
-        let key = |entry: &Entry| entry.digest == blob.digest && entry.side == side && entry.rotation==rotation;
+        let key = |entry: &Entry| {
+            entry.digest == blob.digest && entry.side == side && entry.rotation == rotation
+        };
         if let Some(hit) = self
             .media
             .cache
@@ -132,7 +135,8 @@ impl Session {
             return Ok(hit.bytes.clone());
         }
         let bytes = self.with_project(|p| p.photo_bytes(item))?;
-        let result = thumbnail::render_rotated(bytes.into(), side,rotation).map_err(|_| "Миниатюра недоступна.")?;
+        let result = thumbnail::render_rotated(bytes.into(), side, rotation)
+            .map_err(|_| "Миниатюра недоступна.")?;
         let mut cache = self.media.cache.lock().map_err(|_| CLOSED)?;
         if self.closed() {
             return Err(CLOSED.into());
@@ -140,7 +144,8 @@ impl Session {
         cache.retain(|e| !key(e) || e.orientation != result.orientation);
         cache.push_front(Entry {
             digest: blob.digest,
-            rotation,orientation: result.orientation,
+            rotation,
+            orientation: result.orientation,
             side,
             bytes: result.png.clone(),
         });

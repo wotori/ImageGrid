@@ -4,6 +4,7 @@
     "main"
   ],
   "permissions": [
+    "allow-classic",
     "allow-open-project",
     "allow-recent-project",
     "allow-close-project",
