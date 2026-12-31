@@ -1,1 +1,2 @@
-//! Reserved for read-only Classic import (K10). No index reader yet.
+//! Read-only compatibility adapters. No project or provider access.
+pub mod classic31;

@@ -1,0 +1,31 @@
+{
+  "version": "3.1",
+  "order": [
+    "C",
+    "B",
+    "A",
+    "D",
+    "E"
+  ],
+  "current": "C",
+  "base": "main",
+  "ribbons": {
+    "picks": [
+      "D"
+    ],
+    "main": [
+      "C",
+      "E"
+    ]
+  },
+  "ribbon_order": [
+    "picks",
+    "main"
+  ],
+  "groups": {
+    "C": [
+      "B",
+      "A"
+    ]
+  }
+}

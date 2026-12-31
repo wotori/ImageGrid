@@ -1,0 +1,18 @@
+{
+  "version": "3.1",
+  "order": [
+    "D",
+    "C"
+  ],
+  "current": "C",
+  "base": "first",
+  "ribbons": {
+    "first": [
+      "D",
+      "C"
+    ]
+  },
+  "ribbon_order": [
+    "first"
+  ]
+}

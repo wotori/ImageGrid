@@ -1,0 +1,23 @@
+{
+  "version": "3.0",
+  "A": {
+    "id": "A",
+    "path": "./A.png"
+  },
+  "B": {
+    "id": "B",
+    "path": "./B.png"
+  },
+  "C": {
+    "id": "C",
+    "path": "./C.png"
+  },
+  "D": {
+    "id": "D",
+    "path": "./D.png"
+  },
+  "E": {
+    "id": "E",
+    "path": "./E.png"
+  }
+}

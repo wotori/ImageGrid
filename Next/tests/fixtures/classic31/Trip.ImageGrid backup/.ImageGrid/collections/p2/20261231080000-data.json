@@ -1,0 +1,18 @@
+{
+  "version": "3.1",
+  "order": [
+    "E",
+    "D"
+  ],
+  "current": "E",
+  "base": "second",
+  "ribbons": {
+    "second": [
+      "E",
+      "D"
+    ]
+  },
+  "ribbon_order": [
+    "second"
+  ]
+}

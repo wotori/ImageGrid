@@ -277,6 +277,14 @@ dependencies = [
 [[package]]
 name = "imagegrid-compat"
 version = "0.1.0"
+dependencies = [
+ "cap-std",
+ "imagegrid-media",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
 
 [[package]]
 name = "imagegrid-core"

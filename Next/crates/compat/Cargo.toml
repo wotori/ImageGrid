@@ -6,3 +6,13 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "=0.11.3"
+cap-std = "=4.0.3"
+imagegrid-media = { path = "../media" }
+
+[dev-dependencies]
+tempfile.workspace = true
