@@ -1,6 +1,7 @@
 //! Local project persistence, verified original files and recoverable selection commands.
 pub mod blobs;
 pub mod board;
+pub mod creative;
 pub mod export;
 pub mod import;
 pub mod project;

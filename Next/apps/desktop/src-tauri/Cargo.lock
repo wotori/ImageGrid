@@ -1416,6 +1416,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "imagegrid-creative"
+version = "0.1.0"
+dependencies = [
+ "imagegrid-providers",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "imagegrid-desktop"
 version = "0.1.0"
 dependencies = [
@@ -1439,11 +1449,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "imagegrid-providers"
+version = "0.1.0"
+dependencies = [
+ "imagegrid-media",
+ "serde",
+]
+
+[[package]]
 name = "imagegrid-storage"
 version = "0.1.0"
 dependencies = [
  "cap-std",
  "imagegrid-core",
+ "imagegrid-creative",
  "imagegrid-media",
  "rusqlite",
  "rustix",
