@@ -13,6 +13,9 @@ version = "0.1.0"
 [[package]]
 name = "imagegrid-next"
 version = "0.1.0"
+dependencies = [
+ "imagegrid-core",
+]
 
 [[package]]
 name = "imagegrid-storage"

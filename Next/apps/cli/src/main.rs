@@ -1,20 +1,30 @@
+mod demo;
+
 use std::process::ExitCode;
 
 const HELP: &str = "ImageGrid Next — local selection tools
 
-Usage: imagegrid-next [--help | --version]
+Usage: imagegrid-next [--help | --version | demo [ID]]
 
+  demo [ID]        Compare two selections in memory (01–12, default 06)
   -h, --help       Show this help
   -V, --version    Show the version";
 
 fn main() -> ExitCode {
-    let mut args = std::env::args_os().skip(1);
-    let command = args.next();
-    match (command.as_deref().and_then(|v| v.to_str()), args.next()) {
-        (None, None) if command.is_none() => println!("{HELP}"),
-        (Some("--help" | "-h"), None) => println!("{HELP}"),
-        (Some("--version" | "-V"), None) => {
+    let args: Vec<_> = std::env::args_os().skip(1).take(3).collect();
+    match args.as_slice() {
+        [] => println!("{HELP}"),
+        [arg] if arg == "--help" || arg == "-h" => println!("{HELP}"),
+        [arg] if arg == "--version" || arg == "-V" => {
             println!("imagegrid-next {}", env!("CARGO_PKG_VERSION"))
+        }
+        [arg] if arg == "demo" => demo::run(5),
+        [arg, id] if arg == "demo" => {
+            let Some(index) = demo::IDS.iter().position(|&i| id == i) else {
+                eprintln!("Choose a demo item from 01 through 12.");
+                return ExitCode::from(2);
+            };
+            demo::run(index);
         }
         _ => {
             eprintln!("Invalid arguments. Try imagegrid-next --help.");

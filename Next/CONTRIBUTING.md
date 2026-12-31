@@ -34,3 +34,8 @@ directories and compare with the committed SHA-256 manifest. Pass a new director
 one generated set. Review any intended changes to the golden data separately.
 Run `node tests/classic/coverage.mjs` to check the [Classic regression map](docs/qa/coverage.md).
 The map includes instructions for repeating the isolated Classic suite against the pinned source.
+
+Run `python3 tests/fixtures/check_paths.py` for fixture path and overwrite regression cases.
+Run `python3 tests/check_demo.py` to check every built-in CLI choice against the S1 JSON.
+The demo exercises placement and source order only. Persistence, undo and navigation remain
+separate roadmap items.
