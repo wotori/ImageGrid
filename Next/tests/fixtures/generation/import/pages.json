@@ -1,0 +1,265 @@
+{
+  "workspace": "Exhibition",
+  "project": "Harbor",
+  "pages": {
+    "": {
+      "rows": [
+        {
+          "placement": "p01",
+          "result": "r01",
+          "folder": "Pier"
+        },
+        {
+          "placement": "p02",
+          "result": "r02",
+          "folder": "Pier"
+        },
+        {
+          "placement": "p03",
+          "result": "r03",
+          "folder": "Pier"
+        },
+        {
+          "placement": "p04",
+          "result": "r04",
+          "folder": "Pier"
+        },
+        {
+          "placement": "p05",
+          "result": "r05",
+          "folder": "Pier"
+        },
+        {
+          "placement": "p06",
+          "result": "r06",
+          "folder": "Pier"
+        },
+        {
+          "placement": "p07",
+          "result": "r07",
+          "folder": "Pier"
+        },
+        {
+          "placement": "p08",
+          "result": "r08",
+          "folder": "Pier"
+        },
+        {
+          "placement": "p09",
+          "result": "r09",
+          "folder": "Pier"
+        },
+        {
+          "placement": "p10",
+          "result": "r10",
+          "folder": "Pier"
+        },
+        {
+          "placement": "p11",
+          "result": "r11",
+          "folder": "Pier"
+        },
+        {
+          "placement": "p12",
+          "result": "r12",
+          "folder": "Pier"
+        }
+      ],
+      "next": "second"
+    },
+    "second": {
+      "rows": [
+        {
+          "placement": "p13",
+          "result": "r13",
+          "folder": "Beacon"
+        },
+        {
+          "placement": "p14",
+          "result": "r14",
+          "folder": "Beacon"
+        },
+        {
+          "placement": "p15",
+          "result": "r15",
+          "folder": "Beacon"
+        },
+        {
+          "placement": "p16",
+          "result": "r16",
+          "folder": "Beacon"
+        },
+        {
+          "placement": "p17",
+          "result": "r17",
+          "folder": "Beacon"
+        },
+        {
+          "placement": "p18",
+          "result": "r18",
+          "folder": "Beacon"
+        },
+        {
+          "placement": "p19",
+          "result": "r19",
+          "folder": "Beacon"
+        },
+        {
+          "placement": "p20",
+          "result": "r20",
+          "folder": "Beacon"
+        },
+        {
+          "placement": "p21",
+          "result": "r21",
+          "folder": "Beacon"
+        },
+        {
+          "placement": "p22",
+          "result": "r22",
+          "folder": "Beacon"
+        },
+        {
+          "placement": "p23",
+          "result": "r03",
+          "folder": "Beacon"
+        }
+      ],
+      "next": null
+    }
+  },
+  "works": {
+    "r01": {
+      "slot": 1,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 01 · Paper shapes in afternoon light"
+    },
+    "r02": {
+      "slot": 2,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 02 · Paper shapes in afternoon light"
+    },
+    "r03": {
+      "slot": 3,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 03 · Paper shapes in afternoon light"
+    },
+    "r04": {
+      "slot": 4,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": null
+    },
+    "r05": {
+      "slot": 5,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 05 · Paper shapes in afternoon light"
+    },
+    "r06": {
+      "slot": 6,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 06 · Paper shapes in afternoon light"
+    },
+    "r07": {
+      "slot": 7,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 07 · Paper shapes in afternoon light"
+    },
+    "r08": {
+      "slot": 8,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 08 · Paper shapes in afternoon light"
+    },
+    "r09": {
+      "slot": 9,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 09 · Paper shapes in afternoon light"
+    },
+    "r10": {
+      "slot": 10,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 10 · Paper shapes in afternoon light"
+    },
+    "r11": {
+      "slot": 11,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 11 · Paper shapes in afternoon light"
+    },
+    "r12": {
+      "slot": 12,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 12 · Paper shapes in afternoon light"
+    },
+    "r13": {
+      "slot": 13,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 13 · Paper shapes in afternoon light"
+    },
+    "r14": {
+      "slot": 14,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 14 · Paper shapes in afternoon light"
+    },
+    "r15": {
+      "slot": 15,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 15 · Paper shapes in afternoon light"
+    },
+    "r16": {
+      "slot": 16,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 16 · Paper shapes in afternoon light"
+    },
+    "r17": {
+      "slot": 17,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 17 · Paper shapes in afternoon light"
+    },
+    "r18": {
+      "slot": 18,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 18 · Paper shapes in afternoon light"
+    },
+    "r19": {
+      "slot": 19,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 19 · Paper shapes in afternoon light"
+    },
+    "r20": {
+      "slot": 20,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 20 · Paper shapes in afternoon light"
+    },
+    "r21": {
+      "slot": 21,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 21 · Paper shapes in afternoon light"
+    },
+    "r22": {
+      "slot": 22,
+      "source": "study-07",
+      "model": "poster-test-v1",
+      "prompt": "Harbor study 22 · Paper shapes in afternoon light"
+    }
+  }
+}
