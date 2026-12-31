@@ -10,3 +10,7 @@ workspace = true
 [dependencies]
 imagegrid-core = { path = "../../crates/core" }
 imagegrid-storage = { path = "../../crates/storage" }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

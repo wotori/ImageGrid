@@ -22,6 +22,13 @@ The existing [Viewer](../Viewer/) remains independent of this experiment.
 From this directory, run `cargo fetch --locked` once with the pinned toolchain installed.
 Use `cargo run --locked --offline -- --help` for the available commands. See [build and test instructions](CONTRIBUTING.md).
 
+## Try a persistent selection
+
+[Import the sample interview and make two cuts](docs/cli.md) using separate CLI
+processes. Check source neighbors, switch to the film, undo a teaser edit and restart.
+Local projects can also import JPEG and PNG files. The Rust engine keeps the originals
+and the selection history in the project directory. A desktop client is still pending.
+
 ## Try a selection
 
 ```sh
@@ -45,8 +52,8 @@ Posters
   source: 05 < 06 > 07
 ```
 
-The CLI uses the Rust core on a built-in dataset. It never opens an archive or calls a provider.
-Demo state lasts one invocation. Project import and the desktop client are still pending.
+The demo uses the Rust core on a built-in dataset. It never opens an archive or calls a provider.
+Demo state lasts one invocation.
 
 ## Edit the interview in a terminal
 
@@ -87,6 +94,5 @@ The stable ID is `city`. The first edit changes the revision from 0 to 1. Reusin
 old revision for a different title returns exit code 3 and preserves the last edit.
 Exit code 2 means invalid syntax. Other project errors return 1.
 
-Only the ID, title and revision persist through these commands. The review exercise
-does not yet save selections to SQLite. `info` is read-only. Opening an older Next project
+Use the [local commands](docs/cli.md) to save selections and undo history. `info` is read-only. Opening an older Next project
 for editing can perform a [verified schema upgrade](docs/adr/003-storage.md).

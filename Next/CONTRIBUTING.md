@@ -4,7 +4,7 @@ From the repository root, enter `Next`. Its toolchain file pins the Rust compile
 and Clippy. Use rustup with a native linker on your platform. On macOS use the Xcode command line
 tools, on Linux a system C toolchain, and on Windows the MSVC C++ build tools and Windows SDK.
 Storage compiles bundled SQLite. Provision the pinned toolchain and run
-`cargo fetch --locked` once before testing offline. The core itself has no external dependencies.
+`cargo fetch --locked` once before testing offline. The standalone core has no default dependencies. Storage enables its optional serde feature.
 
 Use the same commands in a terminal or PowerShell, with one command per line.
 
@@ -40,3 +40,13 @@ Run `python3 tests/check_demo.py` to check every built-in CLI choice against the
 The demo exercises placement and source order. Run `cargo test --locked --offline --test navigation`,
 `cargo test --locked --offline --test history` and `cargo test --locked --offline --test schema`
 for navigation, in-memory undo/redo and SQLite metadata respectively.
+
+For the [persistent CLI](docs/cli.md), run the storage unit tests as well as integrations.
+The crash test launches its own test binary, waits for an explicit barrier, then kills
+only that child before or after a SQLite commit.
+
+```sh
+cargo test --locked --offline -p imagegrid-media
+cargo test --locked --offline -p imagegrid-storage
+cargo test --locked --offline -p imagegrid-next --test local_flow
+```

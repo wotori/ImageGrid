@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
 
-fn action(args: &[OsString]) -> Option<Result<Metadata, Error>> {
+pub(super) fn action(args: &[OsString]) -> Option<Result<Metadata, Error>> {
     match args {
         [op, dir, id, title] if op == "create" => {
             let id = id.to_str()?;

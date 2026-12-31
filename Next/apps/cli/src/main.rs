@@ -1,4 +1,5 @@
 mod demo;
+mod local;
 mod project;
 mod review;
 
@@ -13,6 +14,21 @@ Usage: imagegrid-next [--help | --version | demo [ID] | review [actions...] | pr
   project create DIR ID TITLE      Create a new local project
   project info DIR                 Inspect metadata without writing
   project rename DIR REV TITLE     Update the title at the expected revision
+  import DIR OP_ID PATH...         Copy JPEG, PNG or JSON transcript inputs
+  items DIR                        List cards in source order
+  selection create DIR ID [NAME]   Start an independent selection
+  selection list DIR               List selections and saved focus
+  focus DIR SELECTION [ITEM]       Switch selection or focus an item
+  show DIR SELECTION               Inspect ribbon membership and order
+  neighbors DIR SELECTION ITEM     Compare ribbon and source neighbors
+  move DIR SELECTION RIBBON ID...  Move one or more items as one edit
+  undo DIR SELECTION               Reverse the last edit in that selection
+  redo DIR SELECTION               Reapply the last undone edit
+  verify DIR                       Check originals and report unfinished files
+
+  Local commands print JSON. Prefix project commands with --json for JSON.
+  Prefix move, undo or redo with --id TOKEN --revision REV for a retryable edit.
+  Use material, candidates or final as RIBBON. See docs/cli.md.
   -h, --help       Show this help
   -V, --version    Show the version";
 
@@ -34,10 +50,8 @@ fn main() -> ExitCode {
             };
             demo::run(index);
         }
-        _ => {
-            eprintln!("Invalid arguments. Try imagegrid-next --help.");
-            return ExitCode::from(2);
-        }
+        [arg, rest @ ..] if arg == "--json" => return local::run(rest),
+        _ => return local::run(&args),
     }
     ExitCode::SUCCESS
 }

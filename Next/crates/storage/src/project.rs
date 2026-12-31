@@ -304,6 +304,33 @@ impl Project {
         Ok(tx)
     }
 
+    /// Check database integrity and hash each referenced object once.
+    pub fn verify_originals(&self) -> Result<usize, Error> {
+        let tx = self.db.unchecked_transaction()?;
+        verify(&tx)?;
+        let mut count = 0;
+        {
+            let mut stmt =
+                tx.prepare("SELECT DISTINCT digest,bytes FROM originals JOIN blobs USING(digest)")?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                crate::blobs::verified(
+                    &self.root,
+                    &crate::blobs::Blob {
+                        digest: row.get(0)?,
+                        bytes: row
+                            .get::<_, i64>(1)?
+                            .try_into()
+                            .map_err(|_| Error::DamagedBlob)?,
+                    },
+                )?;
+                count += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(count)
+    }
+
     pub fn metadata(&self) -> Result<Metadata, Error> {
         metadata(&self.db)
     }
