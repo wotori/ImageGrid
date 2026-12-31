@@ -13,8 +13,8 @@ if(typeof(process) != 'undefined'){
 
 	var fse = requirejs('fs-extra')
 
-	var glob = requirejs('glob')
-	var wglob = requirejs('wildglob')
+	var fs = requirejs('fs')
+	var Readable = requirejs('stream').Readable
 
 	var guaranteeEvents = requirejs('guarantee-events')
 
@@ -37,6 +37,17 @@ var INDEX_DIR = '.ImageGrid'
 /*********************************************************************/
 // helpers...
 
+// The hidden attribute is cosmetic. A missing or disabled Windows utility
+// must never turn a completed index write into a failed import. Resolve it
+// from the OS directory, never from a camera folder or an unknown PATH.
+module.hideDirectory = function(dir){
+	if(process.platform !== 'win32' || !process.env.SystemRoot || !fs.existsSync(dir)){ return }
+	var attrib = pathlib.join(process.env.SystemRoot, 'System32', 'attrib.exe')
+	requirejs('child_process').execFile(attrib, ['+h', pathlib.resolve(dir)],
+		{windowsHide:true}, function(err){
+			if(err){ console.warn('Could not set the hidden attribute on '+dir+': '+err.message) } }) }
+
+
 // Skip nested indexes from tree...
 //
 var skipNested = 
@@ -46,7 +57,9 @@ function(paths, index_dir, logger){
 	logger = logger && logger.push('Skipping nested')
 	paths = paths
 		.map(function(p){ 
-			return p.split(index_dir).shift() })
+			// Parent names can contain the literal text ".ImageGrid".
+			return p.endsWith('/'+ index_dir) ? p.slice(0, -index_dir.length)
+				: p == index_dir ? './' : p })
 		.sort(function(a, b){ 
 			return a.length - b.length })
 	for(var i=0; i < paths.length; i++){
@@ -67,7 +80,7 @@ function(paths, index_dir, logger){
 // with all results at least once...
 //
 // This does two things:
-// 	- every 'end' event handler will get the full result set, regardless
+// 	- every 'end' event handler will get the completion event, regardless
 // 		of when it was set...
 // 	- every 'data' handler will be called for every match found, again
 // 		regardless of whether it was set before or after the time of 
@@ -77,18 +90,20 @@ function(paths, index_dir, logger){
 // essentially making it similar to how Promise/Deferred handle their
 // callbacks.
 //
-// XXX ASAP: end event arguments changed -- need to collect the list of 
-// 		matches manually...
+// Collect paths in the data handler. The end event has no arguments.
 var guaranteeGlobEvents =
 module.guaranteeGlobEvents =
 function(glob){ 
 	return guaranteeEvents('data end', glob) }
 
-var gGlob = 
-module.gGlob = function(){
-	return guaranteeGlobEvents(
-		glob.globStream.apply(null, arguments)) }
-
+// Keep the event API for callers while treating a real directory as a
+// literal cwd, even when its name contains glob metacharacters.
+var gGlob =
+module.gGlob = function(pattern, {cwd}={}){
+	async function* matches(){
+		for await(var name of fs.promises.glob(pattern, {cwd})){
+			yield (cwd ? pathlib.join(cwd, name) : name).replace(/\\/g, '/') } }
+	return guaranteeGlobEvents(Readable.from(matches())) }
 
 
 /*********************************************************************/
@@ -102,7 +117,10 @@ module.gGlob = function(){
 var listIndexes =
 module.listIndexes = 
 function(base, index_dir){
-	return gGlob(base +'/**/'+ (index_dir || INDEX_DIR), {strict: false}) }
+	var pattern = '**/'+ (index_dir || INDEX_DIR)
+	return fse.existsSync(base) ?
+		gGlob(pattern, {cwd: base})
+		: gGlob(base +'/'+ pattern) }
 
 
 // NOTE: this is similar to listIndexes(..) but will return a promise and
@@ -131,7 +149,7 @@ var listPreviews =
 module.listPreviews = 
 function(base, img_pattern){
 	//return gGlob(base +'/*px/*jpg')
-	return gGlob(base +'/*px/'+(img_pattern || '*')+'.jpg', {strict: false}) }
+	return gGlob('*px/'+(img_pattern || '*')+'.jpg', {cwd: base}) }
 
 
 // XXX return a promise rather than an event emitter (???)
@@ -141,7 +159,7 @@ function(path, pattern){
 	pattern = pattern 
 		|| '*'
 	path = util.normalizePath(path)
-	return gGlob(path +'/'+ pattern +'.json', {strict: false}) }
+	return gGlob(pattern +'.json', {cwd: path}) }
 
 // wrap a node style callback function into a Promise...
 //
@@ -162,14 +180,81 @@ function(func){
 					: resolve(res) }) }) } }
 
 var loadFile = denodeify(fse.readFile)
-var writeFile = denodeify(fse.writeFile)
 var ensureDir = denodeify(fse.ensureDir)
 
 
-// XXX handle errors...
-function loadJSON(path){
-	return loadFile(util.normalizePath(path))
-		.then(JSON.parse) }
+// FORMAT · keep the exact history key, including its precision. Converting
+// 17 digits to Number rounds adjacent saves together. Padding old IDs with
+// "000" would collide with a real save in the first millisecond.
+module.migrateSaveStamp = function(stamp){
+	if(typeof stamp == 'number' && !Number.isSafeInteger(stamp)){
+		throw new Error('Pass the exact save timestamp as a string') }
+	return stamp ? String(stamp) : stamp }
+
+
+// A crash can publish a collection or comment before the root files.
+// Only inspect subdirectories when there is a staging marker. Skip staging
+// itself, symlinks and unrelated hidden directories.
+async function hasPublishedFiles(path, entries, date){
+	if(entries.some(e => e.isFile() && e.name.startsWith(date +'-')
+			&& e.name.endsWith('.json'))){
+		return true }
+	for(var entry of entries){
+		if(entry.isDirectory() && !entry.name.startsWith('.')){
+			var dir = pathlib.join(path, entry.name)
+			if(await hasPublishedFiles(dir, await fse.readdir(dir, {withFileTypes: true}), date)){
+				return true } } }
+	return false }
+
+// Deltas after an interrupted save may depend on the missing files too.
+// A marker with only staged files is harmless. Never remove it on read.
+async function unfinishedSave(path, entries, from_date){
+	var dates = entries.map(e => /^\.saving-(\d+)$/.exec(e.name))
+		.filter(Boolean).map(match => match[1]).sort()
+	for(var date of dates){
+		if((!from_date || date <= from_date) && await hasPublishedFiles(path, entries, date)){
+			return date } }
+}
+
+function unfinishedSaveError(path, date){
+	return new Error('Unfinished save '+ date +' in '+ path
+		+'. Open an earlier save and export it to a new folder.') }
+
+// A previews-only directory can exist before a first save. Treat existing
+// index files as authoritative even if this build cannot read their format.
+function hasSnapshot(entries){
+	return entries.some(entry => !entry.name.startsWith('.') && entry.name.endsWith('.json')) }
+
+module.hasIndex = async function(path, index_dir=INDEX_DIR){
+	try {
+		return hasSnapshot(await fse.readdir(pathlib.join(path, index_dir), {withFileTypes:true}))
+	} catch(err){
+		if(err.code == 'ENOENT'){
+			return false }
+		throw err } }
+
+// Read a literal index directory. Glob streams may silently skip a directory
+// on a read error or treat brackets in a photographer's path as a pattern.
+async function indexFiles(path, from_date, history=false){
+	var entries = await fse.readdir(path, {withFileTypes: true})
+	var pending = await unfinishedSave(path, entries, module.migrateSaveStamp(from_date))
+	if(pending && !history){
+		throw unfinishedSaveError(path, pending) }
+	return entries.map(e => e.name)
+		.filter(function(name){ return !name.startsWith('.') && name.endsWith('.json') })
+		.filter(function(name){
+			var stamp = pending && /^(\d+)-/.exec(name)
+			return !stamp || stamp[1] < pending })
+		.map(function(name){ return path +'/'+ name }) }
+
+async function loadJSON(path){
+	var data = await loadFile(util.normalizePath(path))
+	try {
+		return JSON.parse(data)
+	} catch(err){
+		err.path = path
+		err.message = path +': '+ err.message
+		throw err } }
 
 
 // Format:
@@ -242,17 +327,13 @@ function(list, from_date, logger){
 	var queued = 0
 
 	var dates = groupByDate(list)
+	from_date = module.migrateSaveStamp(from_date)
 
 	Object.keys(dates)
 		.sort()
 		.reverse()
-		// skip dates before from_date...
-		// NOTE: from_date is included...
-		.filter(function(d){ 
-			return from_date ? 
-				d <= from_date 
-					|| d == 'root' 
-				: true })
+		// Undated base files are considered below, only if still needed.
+		.filter(function(d){ return d != 'root' && (!from_date || d <= from_date) })
 		.forEach(function(d){
 			dates[d]
 				.sort()
@@ -319,64 +400,41 @@ function(list, from_date, logger){
 // NOTE: this will include the full history. this is different to what
 // 		groupByKeyword(..) does.
 //
-// XXX handle errors....
 var loadSaveHistoryList =
 module.loadSaveHistoryList =
-function(path, index_dir, logger){
-	logger = logger 
-		&& logger.push('Save history')
-
+async function(path, index_dir, logger){
+	logger = logger && logger.push('Save history')
 	path = util.normalizePath(path)
-	index_dir = index_dir 
-		|| INDEX_DIR
+	index_dir = index_dir || INDEX_DIR
 
-	return new Promise(function(resolve, reject){
-		// direct index...
-		if(pathlib.basename(path) == index_dir){
-			var files = []
-			listJSON(path)
-				// XXX handle errors...
-				.on('error', function(err){
-					logger 
-						&& logger.emit('error', err)
-					console.error(err) })
-				.on('data', function(path){
-					files.push(path) })
-				.on('end', function(){
-					var data = groupByDate(files)
-					// XXX should we mark the root timestamp in any way???
-					if('root' in data 
-							&& data.root.length > 0){
-						// XXX handle stat error...
-						data[fse.statSync(data.root[0]).birthtime.getTimeStamp()] = data.root
-						delete data.root }
-					resolve(data) })
-		// need to locate indexes...
-		} else {
-			var res = {}
-			getIndexes(path, index_dir, logger)
-				.catch(function(err){
-					logger 
-						&& logger.emit('error', err)
-					console.error(err) })
-				.then(function(paths){
-					// start loading...
-					return Promise
-						.all(paths.map(function(p){
-							p = util.normalizePath(p)
-							//var path = pathlib.normalize(p +'/'+ index_dir) 
-							var path = util.normalizePath(p +'/'+ index_dir) 
-							return loadSaveHistoryList(path, index_dir)
-								.then(function(obj){ 
-									// NOTE: considering that all the paths within
-									// 		the index are relative to the preview 
-									// 		dir (the parent dir to the index root)
-									// 		we do not need to include the index 
-									// 		itself in the base path...
-									res[p] = obj }) })) })
-				.then(function(){ 
-					resolve(res) }) } }) }
+	if(pathlib.basename(path) == index_dir){
+		var data = groupByDate(await indexFiles(path, null, true))
+		if(data.root && data.root.length){
+			var stat = await fse.stat(data.root[0])
+			data[stat.birthtime.getTimeStamp()] = data.root
+			delete data.root }
+		return data }
 
+	var res = {}
+	var paths = await getIndexes(path, index_dir, logger)
+	await Promise.all(paths.map(async function(p){
+		p = util.normalizePath(p)
+		res[p] = await loadSaveHistoryList(p +'/'+ index_dir, index_dir) }))
+	return res }
+
+
+
+// FORMAT · older archives can start an optional sort map
+// with just a delta. Each named value replaces one complete sequence.
+// The caller selects the latest base and subsequent deltas, oldest first.
+// Leave the input and timestamp keys intact for earlier history views.
+module.migrateSortMap = function(parts){
+	var orders = new Map()
+	for(var part of parts){
+		for(var [title, sequence] of Object.entries(part)){
+			orders.set(title, sequence) } }
+	// A user-supplied title such as "__proto__" is also a literal key.
+	return Object.fromEntries(orders) }
 
 
 // Load index(s)...
@@ -468,7 +526,7 @@ function(path, index_dir, logger){
 // XXX do a task version...
 var loadIndex =
 module.loadIndex = 
-function(path, index_dir, from_date, logger){
+async function(path, index_dir, from_date, logger){
 	logger = logger 
 		&& logger.push('Index')
 
@@ -489,141 +547,51 @@ function(path, index_dir, from_date, logger){
 		: (index_dir 
 			|| INDEX_DIR)
 
-	// XXX should this be interactive (a-la EventEmitter) or as it is now 
-	// 		return the whole thing as a block (Promise)...
-	// 		NOTE: one way to do this is use the logger, it will get
-	// 				each index data on an index event
-	return new Promise(function(resolve, reject){
-		// prepare the index_dir and path....
-		// NOTE: index_dir can be more than a single directory...
-		var i = index_dir 
-			&& util.normalizePath(index_dir).split(/[\\\/]/g)
-		var p = util.normalizePath(path).split(/[\\\/]/g).slice(-i.length)
+	try {
+		// An explicit path may also be a collection or comments directory.
+		if(!index_dir || path == index_dir || path.endsWith('/'+ index_dir)){
+			logger && logger.emit('path', path)
+			var files = await indexFiles(path, from_date)
+			var index = groupByKeyword(files, from_date, logger)
+			var data = {}
+			await Promise.all(Object.keys(index).map(async function(keyword){
+				// Read in parallel, apply in chronological order. A bad delta
+				// invalidates the entire result, including later deltas.
+				var names = index[keyword].slice().reverse()
+				// Older versions could start optional sort maps with a
+				// delta. Each entry holds a complete named sequence.
+				var sortMap = keyword == 'sort_order' || keyword == 'sort_cache'
+				if(!sortMap && /-diff\.json$/.test(names[0])){
+					throw new Error('Missing base snapshot for '+ names[0]) }
+				var parts = await Promise.all(names.map(loadJSON))
+				// JSON null, arrays and scalars parse successfully. They cannot
+				// stand in for an image map, layout or a patch to a map.
+				if(sortMap || keyword == 'data' || keyword == 'images' || parts.length > 1){
+					for(var [i, part] of parts.entries()){
+						if(!part || typeof part != 'object' || Array.isArray(part)){
+							throw new Error('Expected an object in '+ names[i]) } } }
+				var base = sortMap ? module.migrateSortMap(parts) : parts[0]
+				logger && logger.emit('loaded', keyword, names[0])
+				for(var i = 1; i < parts.length; i++){
+					if(!sortMap){ Object.assign(base, parts[i]) }
+					logger && logger.emit('loaded', keyword+'-diff', names[i]) }
+				data[keyword] = base }))
+			logger && logger.emit('index', path, data)
+			return { [path]: data } }
 
-		var explicit_index_dir = !index_dir 
-			|| (i
-				.filter(function(e, j){ 
-					return e == p[j] })
-				.length == i.length)
+		var paths = fse.existsSync(path +'/'+ index_dir) ?
+			[path] : await getIndexes(path, index_dir, logger)
+		var res = {}
+		await Promise.all(paths.map(async function(p){
+			p = util.normalizePath(p)
+			var dir = p +'/'+ index_dir
+			var loaded = await loadIndex(dir, index_dir, from_date, logger)
+			res[p] = loaded[dir] }))
+		return res
+	} catch(err){
+		logger && logger.emit('error', err)
+		throw err } }
 
-		// we've got an index...
-		// XXX do we need to check if it's a dir???
-		if(explicit_index_dir){
-			logger 
-				&& logger.emit('path', path)
-
-			var files = []
-			listJSON(path)
-				// XXX handle errors...
-				.on('error', function(err){
-					logger 
-						&& logger.emit('error', err)
-					console.error(err) })
-				.on('data', function(path){
-					files.push(path)})
-				.on('end', function(){
-					var res = {}
-					var index = groupByKeyword(files, from_date, logger)
-					// load...
-					Promise
-						.all(Object.keys(index).map(function(keyword){
-							// get relevant paths...
-							var diffs = index[keyword]
-							var latest = diffs.splice(-1)[0]
-
-							// XXX not sure about this...
-							if(keyword == '__dates'){
-								res.__dates = index.__dates
-								return true }
-							if(keyword == '__date'){
-								res.__date = index.__date
-								return true }
-
-							// NOTE: so far I really do not like how nested and
-							// 		unreadable the Promise/Deferred code becomes
-							// 		even with a small rise in complexity...
-							// 		...for example, the following code is quite
-							// 		simple, but does not look the part.
-							//
-							// 		Maybe it's a style thing...
-
-							// load latest...
-							return loadJSON(latest)
-								.then(function(data){
-									logger && logger.emit('loaded', keyword, latest)
-
-									var loading = {}
-									// handle diffs...
-									return Promise
-										// load diffs...
-										.all(diffs.map(function(p){
-											return loadJSON(p)
-												// XXX handle errors...
-												// XXX we should abort loading this index...
-												.catch(function(err){
-													logger && logger.emit('error', err)
-													console.error(err) })
-												.then(function(json){
-													// NOTE: we can't merge here
-													// 		as the files can be
-													// 		read in arbitrary order...
-													loading[p] = json }) }))
-										// merge diffs...
-										.then(function(){
-											diffs
-												.reverse()
-												.forEach(function(p){
-													var json = loading[p]
-													for(var n in json){
-														data[n] = json[n] }
-													logger 
-														&& logger.emit('loaded', keyword+'-diff', p) })
-											res[keyword] = data }) }) }))
-						.then(function(){
-							logger 
-								&& logger.emit('index', path, res)
-							var d = {}
-							d[path] = res
-							resolve(d) }) })
-		// no explicit index given -- find all in sub tree...
-		} else {
-			var res = {}
-			// special case: root index...
-			if(fse.existsSync(path +'/'+ index_dir)){
-				var n = path +'/'+ index_dir
-
-				return loadIndex(n, index_dir, from_date, logger) 
-					.then(function(obj){ 
-						// NOTE: considering that all the paths within
-						// 		the index are relative to the preview 
-						// 		dir (the parent dir to the index root)
-						// 		we do not need to include the index 
-						// 		itself in the base path...
-						res[path] = obj[n] 
-						resolve(res) }) }
-			// full search...
-			getIndexes(path, index_dir, logger)
-				.catch(function(err){
-					logger && logger.emit('error', err)
-					console.error(err) })
-				.then(function(paths){
-					// start loading...
-					Promise
-						.all(paths.map(function(p){
-							p = util.normalizePath(p)
-							//var path = pathlib.normalize(p +'/'+ index_dir) 
-							var path = util.normalizePath(p +'/'+ index_dir) 
-							return loadIndex(path, index_dir, from_date, logger) 
-								.then(function(obj){ 
-									// NOTE: considering that all the paths within
-									// 		the index are relative to the preview 
-									// 		dir (the parent dir to the index root)
-									// 		we do not need to include the index 
-									// 		itself in the base path...
-									res[p] = obj[path] }) }))
-						.then(function(){ 
-							resolve(res) }) }) } }) }
- 
 
 // get/populate the previews...
 //
@@ -659,9 +627,7 @@ function(base, pattern, previews, index_dir, absolute_path){
 				previews[base] = {} }
 			var images = previews[base]
 			listPreviews(base, pattern)
-				// XXX handle errors....
-				//.on('error', function(err){
-				//})
+				.on('error', reject)
 				// preview name syntax:
 				// 	<res>px/<gid> - <orig-filename>.jpg
 				.on('data', function(path){
@@ -677,7 +643,7 @@ function(base, pattern, previews, index_dir, absolute_path){
 					// NOTE: this will overwrite a previews if they are found in
 					// 		several locations...
 					images[gid].preview[res] =
-						util.normalizePath(index_dir +'/'+ path.split(index_dir)[1]) })
+						util.normalizePath(index_dir +'/'+ pathlib.relative(base, path)) })
 				.on('end', function(){
 					resolve(previews) }) })
 	// find all sub indexes...
@@ -685,16 +651,14 @@ function(base, pattern, previews, index_dir, absolute_path){
 		return new Promise(function(resolve, reject){
 			var queue = []
 			listIndexes(base, index_dir)
-				// XXX handle errors....
-				//.on('error', function(err){
-				//})
+				.on('error', reject)
 				.on('data', function(base){
-					queue.push(
-						loadPreviews(base, pattern, previews, index_dir, absolute_path)) })
+					queue.push(base) })
 				.on('end', function(){
-					Promise.all(queue)
+					Promise.all(queue.map(function(base){
+						return loadPreviews(base, pattern, previews, index_dir, absolute_path) }))
 						.then(function(){
-							resolve(previews) }) }) }) } }
+							resolve(previews) }, reject) }) }) } }
 
 
 // XXX
@@ -727,75 +691,98 @@ function(){
 
 var FILENAME = '${DATE}-${KEYWORD}.${EXT}'
 
-// NOTE: keyword in index can take the form <path>/<keyword>, in which 
-// 		case the keyword will be saved to the <path>/<file-format>
-// 		NOTE: loadIndex(..) at this point will ignore sub-paths...
+// The existing timestamp reader supports both seconds and milliseconds.
+// Consecutive saves in a single clock tick must still have distinct names.
+var lastSave = 0
+module.saveTimestamp = function(){
+	lastSave = Math.max(Date.now(), lastSave + 1)
+	return new Date(lastSave).getTimeStamp(true) }
+
+// Prepare every file before publishing any part of a save. Only the files
+// created by this call may be rolled back, never an older snapshot.
 var writeIndex =
-module.writeIndex = 
-function(json, path, date, filename_tpl, logger){
-	logger = logger 
-		&& logger.push('Index')
-
-	// XXX get this from args/config...
-	var spaces = null
-
+module.writeIndex =
+async function(json, path, date, filename_tpl, logger, options={}){
+	logger = logger && logger.push('Index')
 	path = util.normalizePath(path)
-	filename_tpl = filename_tpl 
-		|| FILENAME
-	// XXX for some reason this gets the unpatched node.js Date, so we 
-	// 		get the patched date explicitly...
-	date = date 
-		|| window.Date.timeStamp()
+	filename_tpl = filename_tpl || FILENAME
+	date = module.migrateSaveStamp(date) || module.saveTimestamp()
+	if(/[\\/]/.test(date)){
+		throw new Error('Invalid save date: '+ date) }
 
+	var staging = path +'/.saving-'+ date
+	var created = false
 	var files = []
+	var published = []
+	try {
+		await ensureDir(path)
+		var entries = await fse.readdir(path, {withFileTypes: true})
+		if(options.createOnly && hasSnapshot(entries)){
+			throw new Error('An index already exists in '+ path
+				+'. Use Load index to resume the edit or Export index to a new folder.') }
+		var pending = await unfinishedSave(path, entries)
+		if(pending){
+			throw unfinishedSaveError(path, pending) }
+		logger && logger.emit('path', path)
+		// Local timestamps can move backwards after travel, daylight saving
+		// or a clock reset. An older filename would be ignored on reopen.
+		// Superseded in-flight saves may still finish as history entries.
+		if(options.isCurrent && options.isCurrent()){
+			for(var entry of entries){
+				var stamp = /^(\d{14}(?:\d{3})?)-.*\.json$/.exec(entry.name)
+				if(stamp && stamp[1] > date){
+					throw new Error('A newer save '+ stamp[1] +' exists in '+ path
+						+'. Check the system clock or export to a new folder.') } } }
+		await fse.mkdir(staging)
+		created = true
 
-	// build the path if it does not exist...
-	return ensureDir(path)
-		.catch(function(err){
-			logger 
-				&& logger.emit('error', err)
-			console.error(err) })
-		.then(function(){
-			logger 
-				&& logger.emit('path', path)
+		for(var key of Object.keys(json)){
+			// A collection or comments keyword includes its subdirectory.
+			var parts = key.split(/[\\/]/g)
+			var keyword = parts.pop()
+			var name = filename_tpl
+				.replace('${DATE}', date)
+				.replace('${KEYWORD}', keyword)
+				.replace('${EXT}', 'json')
+			var file = pathlib.join(path, ...parts, name)
+			var relative = pathlib.relative(path, file)
+			if(relative == '..' || relative.startsWith('..'+ pathlib.sep)
+					|| pathlib.isAbsolute(relative)){
+				throw new Error('Invalid index file path: '+ file) }
+			await ensureDir(pathlib.dirname(file))
+			if(await fse.pathExists(file)){
+				var stat = await fse.lstat(file)
+				throw Object.assign(new Error('Index destination exists: '+ file),
+					{code: stat.isDirectory() ? 'EISDIR' : 'EEXIST', path: file}) }
 
-			// write files...
-			// NOTE: we are not doing this sequencilly as there will not
-			// 		be too many files...
-			return Promise
-				.all(Object.keys(json)
-					.map(function(keyword){
-						//var data = JSON.stringify(json[keyword])
-						var data = JSON.stringify(json[keyword], null, spaces)
+			logger && logger.emit('queued', file)
+			await fse.writeFile(pathlib.join(staging, String(files.length)),
+				JSON.stringify(json[key]), 'utf8')
+				.catch(function(err){
+					err.message = file +': '+ err.message
+					throw err })
+			files.push(file) }
 
-						// get the sub-path and keyword...
-						var sub_path = keyword.split(/[\\\/]/g)
-						keyword = sub_path.pop()
-						sub_path = sub_path.join('/')
+		for(var i = 0; i < files.length; i++){
+			await fse.move(pathlib.join(staging, String(i)), files[i])
+			published.push(files[i]) }
 
-						var file = path +'/'+ sub_path +'/'+ (filename_tpl
-							.replace('${DATE}', date)
-							.replace('${KEYWORD}', keyword)
-							.replace('${EXT}', 'json'))
-
-						return ensureDir(pathlib.dirname(file))
-							.then(function(){
-								files.push(file)
-
-								logger 
-									&& logger.emit('queued', file)
-
-								return writeFile(file, data, 'utf8')
-									.catch(function(err){
-										logger 
-											&& logger.emit('error', err)
-										console.error(err) })
-									.then(function(){
-										logger 
-											&& logger.emit('written', file) }) }) }))
-				.then(function(){
-					logger 
-						&& logger.emit('done', files) }) }) }
+		await fse.rmdir(staging)
+		created = false
+		if(logger){
+			files.forEach(function(file){ logger.emit('written', file) })
+			logger.emit('done', files) }
+	} catch(err){
+		if(created){
+			try {
+				for(var file of published){
+					await fse.unlink(file) }
+				await fse.remove(staging)
+			} catch(cleanup){
+				// Leave any staging directory visible to the recovery check.
+				err.message += '; could not roll back: '+ cleanup.message } }
+		logger && logger.emit('error', err)
+		throw err } }
 
 
 

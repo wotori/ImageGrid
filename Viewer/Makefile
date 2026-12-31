@@ -11,7 +11,7 @@
 # 		- printf
 # 	- General
 #	 	- git
-# 		- nodejs / npm / npx
+# 		- nodejs / npm
 # 			also nodejs-legacy seems to be required in some 
 # 			contexts...
 # 		- wget
@@ -23,17 +23,12 @@
 # 				3.1 or a patched version of 3.0...
 # 				for more info and patch see: 
 # 					https://goo.gl/csQmQo
-# 	- Optional
-# 		- npm i -g electron electron-rebuild asar less 
-# 			needed only if running global versions of cli's,
-# 			will be maintained and used by npm/npx 
-# 			automatically in local ./node_modules...
 # 	- Windows
 # 		- MSVS -- to build native node modules (sharp) (optional?)
 #	- Linux
 #		- basic gcc toolchain (g++ for sharp)
 #	- macOS
-#		???
+#		- system sed or GNU sed
 #	- iOS
 # 	- Android
 # 	- web
@@ -44,7 +39,7 @@
 #
 #
 #
-## To check for buld/development dependencies that make can't install itself:
+## To check for build/development dependencies that make can't install itself:
 ##	$$ make check
 ##
 ## To setup the development environment:
@@ -53,13 +48,9 @@
 ## To do a default build use:
 ##	$$ make dist
 ##
-## In some cases making things directly starting from a clean directory
-## may either fail or use global version of a utility instead of the 
-## version specified for the app, if this happens first build the 
-## environment and then try again:
-##	$$ make dev
-##	...
-##	$$ make dist
+## With no node_modules, make installs the versions from package-lock.json.
+## For a clean development environment run npm ci first. Use Node.js
+## 22.12 or newer for Electron. macOS can use its system sed.
 ##
 ## To print full list of user make targets use:
 ## 	$$ make help
@@ -70,12 +61,16 @@
 ## 	APP_BIN		- App binary name (ignored for MacOS)
 ##
 ## 	TARGET_OS	- target OS (win32, linux, darwin)
-## 	ARCH		- target achitecture (ia32, x86, x64, ...)
+## 	ARCH		- target architecture (x64 or arm64, defaults to Node)
 ##
 ## 	ELECTRON_DOWNOAD_URL
 ## 			- URL to download electron binary
 ## 	ELECTRON_DIST	- electron distribution file name pattern
-## 	BUILD_MODE	- can be "repack" or "in-place" (default)
+## 	BUILD_MODE	- "repack" on macOS, "in-place" by default elsewhere
+##
+## Check release ZIP contents with node scripts/check-dist.js dist/*.zip
+## macOS builds use ditto, plutil and codesign. The ad-hoc
+## signature is for local testing, without a Developer ID or notarization.
 ##
 ##
 ## Variables to help with troubleshooting:
@@ -225,41 +220,18 @@ FIRST_RUN := $(if $(filter node_modules,$(wildcard *)),,1)
 
 
 
-# NOTE: running things via npx can slow things down when running make on a 
-# 	clean repo...
-NPX := npx --yes
-
-
 # Warn user...
 _ := $(if $(FIRST_RUN), $(warning \
 	Missing ./node_modules/: Running make on a clean repository may take \
 	some time... ))
 
 
-# less...
-#
-LESSC := $(NPX) lessc
-
-
-# Electron...
-#
-# NOTE: Linux does not let an app run if some of the libs it is dynamically 
-# 	linked against are missing, this can happen if we try to run electron
-# 	on a non-GUI box (i.e. no gtk)...
-# 	...love the "statically" linked "dynamic" libs...
-# NOTE: I would rather use the $PATH but there seeems to be no way to 
-# 	change the env make already sees except for two ways:
-# 		1) wrap all the relevant commands in vars and use child 
-# 		   procs to access their paths (as is done below)
-# 		2) set path and launch a child make -- not sure how to 
-# 		   do this...
-# NOTE: on NixOS change this to electron or run make as:
-# 		$ ELECTRON=electron make run 
-#ELECTRON ?= electron
-ELECTRON ?= $(NPX) electron
-ELECTRON_REBUILD := $(NPX) electron-rebuild
-ASAR := $(NPX) asar
-ELECTRON_VERSION := $(strip $(shell $(ELECTRON) -v 2> /dev/null))
+# Read the locked version without starting a GUI or letting npx install
+# a different Electron on a clean checkout. Use ELECTRON=... for a local
+# runtime override (e.g. on NixOS). Packages always use the locked version.
+ELECTRON ?= ./node_modules/.bin/electron
+ASAR ?= ./node_modules/.bin/asar
+ELECTRON_VERSION := $(shell node -p '"v" + require("./package-lock.json").packages["node_modules/electron"].version')
 ELECTRON_DOWNOAD_URL ?= \
 	https://github.com/electron/electron/releases/download/$(ELECTRON_VERSION)
 ELECTRON_DIST ?= electron-$(ELECTRON_VERSION)-$(TARGET_OS)-$(ARCH).zip
@@ -268,45 +240,16 @@ ELECTRON_DIST ?= electron-$(ELECTRON_VERSION)-$(TARGET_OS)-$(ARCH).zip
 BUILD_MODE ?= in-place
 
 
-# OS-specific stuff...
-ifeq ($(OS),Windows_NT)
-	# NOTE: this is electron naming convention...
-	TARGET_OS ?= win32
-	NW_OS ?= win
+# Match the native modules selected by npm ci, including under Rosetta.
+TARGET_OS ?= $(shell node -p "process.platform")
+ARCH ?= $(shell node -p "process.arch")
+NW_OS ?= $(patsubst darwin,osx,$(patsubst win32,win,$(TARGET_OS)))
 
-	# set arch...
-	ifeq ($(PROCESSOR_ARCHITEW6432),AMD64)
-		ARCH ?= x64
-	else
-		ifeq ($(PROCESSOR_ARCHITECTURE),AMD64)
-			ARCH ?= x64
-		endif
-		ifeq ($(PROCESSOR_ARCHITECTURE),x86)
-			ARCH ?= ia32
-		endif
-	endif
-
-else
-	ifeq ($(shell uname -s),Linux)
-		TARGET_OS ?= linux
-		NW_OS ?= $(TARGET_OS)
-	endif
-	ifeq ($(shell uname -s),Darwin)
-		TARGET_OS ?= darwin
-		NW_OS ?= osx
-		SED = gsed
-	endif
-
-	# set arch...
-	ifeq ($(shell uname -m),x86_64)
-		ARCH ?= x64
-	endif
-	ifeq ($(shell uname -m),arm64)
-		ARCH ?= arm64
-	endif
-	ifneq ($(filter %86,$(shell uname -p)),)
-		ARCH ?= ia32
-	endif
+# The desktop runtime has a narrower target list than the CLI and web UI.
+ifneq ($(filter all dist test-dist run electron-%,$(MAKECMDGOALS)),)
+ifneq ($(filter ia32 x86 arm armv7l,$(ARCH)),)
+$(error Electron 45 desktop builds require a 64-bit target)
+endif
 endif
 
 
@@ -324,10 +267,9 @@ ifeq ($(TARGET_OS),linux)
 	ASAR_PATH = resources
 endif
 ifeq ($(TARGET_OS),darwin)
-	APP_BIN ?= $(APP_NAME)
-	ELECTRON_BIN = Electron
-	ASAR_PATH = Electron.app/Contents/Resources
-	EXT = .app
+	# A macOS executable lives inside a signed directory tree. Always
+	# rebuild the whole bundle, even when BUILD_MODE=in-place was given.
+	override BUILD_MODE := repack
 endif
 
 
@@ -368,23 +310,21 @@ BACKUP_EXT := .ig-backup
 LICENSE = LICENSE
 BUILD_INFO = $(BUILD_DIR)/INFO
 PROJECT_FILES = package.json
-HTML_FILES := $(wildcard *.html)
+HTML_FILES := $(sort $(wildcard *.html) desktop.html)
 
 # XXX should this be a wildcard???
 GENERATED_JS_FILES := \
 	version.js
-GENERATED_FILES := \
+GENERATED_FILES := desktop.html \
 	$(GENERATED_JS_FILES) \
 	$(APP_NAME).desktop
 
 CSS_FILES := \
 	$(wildcard css/*.css)
-ROOT_JS_FILES := \
-	$(wildcard *.js) \
-	version.js
+ROOT_JS_FILES := $(sort $(wildcard *.js) $(GENERATED_JS_FILES))
 # NOTE: this is only used for make change/dependency tracking checking...
 JS_FILES := $(ROOT_JS_FILES) \
-	$(GENERATED_JS_FILES) \
+	$(wildcard $(CFG_DIR)/*.js) \
 	$(wildcard $(DOMAIN_DIR)/*.js) \
 	$(wildcard $(FEATURES_DIR)/*.js) \
 	$(wildcard $(LIB_DIR)/*.js) \
@@ -409,7 +349,7 @@ PATCHES := $(REQUREJS)
 # dependencies to check...
 #
 DEPENDENCIES_HELP = $(SED) grep printf 
-DEPENDENCIES_WEB = node npm npx
+DEPENDENCIES_WEB = node npm
 
 DEPENDENCIES = $(DEPENDENCIES_WEB) \
 	$(DEPENDENCIES_HELP) \
@@ -441,11 +381,12 @@ help:
 		if [ -z "$${help_line/'#'#[#-]*/}" ] ; then \
 			echo ; \
 			echo "$${help_line}" \
-				| $(SED) -e 's/#\+[- ]*//' \
-					-e 's/\s*\(...\|---\)\s*$$/:/'; \
+				| $(SED) -e 's/##*[- ]*//' \
+					-e 's/[[:space:]]*---[[:space:]]*$$/:/' \
+					-e 's/[[:space:]]*\.\.\.[[:space:]]*$$/:/'; \
 		elif [ -z "$${help_line/'#'*/}" ] ; then \
 			echo "$${help_line}" \
-				| $(SED) 's/#\+[- ]*//' ; \
+				| $(SED) 's/##*[- ]*//' ; \
 		else \
 			help_split=($$help_line) ; \
 			help_command=`echo $${help_split[0]} \
@@ -523,7 +464,7 @@ doc: $(DOC_FILES)
 
 .PHONY: dev
 dev: ## Build the development environment
-dev: $(JS_FILES) $(NODE_DIR) $(PATCHES)
+dev: desktop.html $(JS_FILES) $(NODE_DIR) $(PATCHES)
 
 .PHONY: dev-npm
 dev-npm: ## Install the npm global dev package (might need sudo)
@@ -651,7 +592,7 @@ electron-test-dist: $$(DIST)
 .PHONY: electron-unpacked
 electron-unpacked: ## Make unpacked electron app
 electron-unpacked: VERSION := $(VERSION)-el
-electron-unpacked: $(BUILD_DIR)/$(APP_NAME)-$$(VERSION)-$(TARGET_OS)-$(ARCH)/
+electron-unpacked: $(BUILD_DIR)/$(APP_NAME)-$$(VERSION)-$(TARGET_OS)-$(ARCH)$(if $(filter darwin,$(TARGET_OS)),.unpacked,/)
 
 
 #.PHONY: electron-inst
@@ -713,6 +654,12 @@ includeNodeModules = \
 PACK_MINIMAL = \
 	$(BUILD_DIR)/$(APP_NAME)/ \
 	$(call includeNodeModules,$(INCLUDE_NODE_MODULES))
+# Only executable helpers go into the desktop app. A work directory can
+# also contain shoots, pending transfers and private archive metadata.
+ARCHIVE_WORK := ../Archive/media/img/my/work
+ARCHIVE_TOOLS := ../Archive/media/tree.cjs $(addprefix $(ARCHIVE_WORK)/,\
+	sync-flash.cjs transfer.cjs process-archive.cjs compress-archive.cjs update-exif.cjs)
+
 PACK_FULL = \
 	$(BUILD_DIR)/$(APP_NAME)/ \
 	$(BUILD_DIR)/$(APP_NAME)/$(NODE_DIR)
@@ -721,7 +668,7 @@ PACK_FULL = \
 # build data...
 # NOTE: this depends on lots of stuff so as to be updated in case any of
 # 	the dependencies are touched...
-$(BUILD_INFO): $(CSS_FILES) $(NODE_DIR) $(PROJECT_FILES) \
+$(BUILD_INFO): Makefile $(ARCHIVE_TOOLS) $(CSS_FILES) $(NODE_DIR) $(PROJECT_FILES) \
 		$(JS_FILES) $(HTML_FILES)
 	$(MD) "$(@D)"
 	@echo "Build info:"
@@ -731,6 +678,9 @@ $(BUILD_INFO): $(CSS_FILES) $(NODE_DIR) $(PROJECT_FILES) \
 	@echo "commit: $(COMMIT)" | tee -a "$@"
 	@echo "electron: $(ELECTRON_VERSION)" | tee -a "$@"
 
+
+desktop.html: index.html scripts/desktop-page.cjs
+	node scripts/desktop-page.cjs
 
 # basic templates...
 # XXX revise $LAUNCHER -- should it be absolute or relative and when???
@@ -745,36 +695,16 @@ $(BUILD_INFO): $(CSS_FILES) $(NODE_DIR) $(PROJECT_FILES) \
 			-e 's#\$$APP_PATH#$(APP_PATH)#' \
 			-e 's#\$$ICON_PATH#$(ICON_PATH)#' \
 			-e 's#\$$LAUNCHER#$(INSTALL_PATH)/$(APP_LAUNCHER)#' \
-		> $@
+		> "$@.tmp"
+	mv "$@.tmp" "$@"
 
 
 $(APP_NAME).desktop: App.desktop
 	mv $< $@
 
 
-# XXX might be a good idea to install directly to $(BUILD_DIR) so as not 
-# 	to mess up the current dir...
-# XXX need to make this arch/os specific for cross compiling...
-# XXX requirejs breaks here for some reason, breaking npm install and 
-# 	the build...
-#%/$(NODE_DIR): package.json
-#	$(MD) "$@"
-#	cp package*.json "$(@D)"
-#	cd "$*" ; \
-#		npm install ; \
-#		electron-rebuild
-#	@touch "$@"
-
-
-$(NODE_DIR): package.json
-	npm install \
-		--platform=$(TARGET_OS) \
-		--arch=$(ARCH)
-#	npm install
-#	# patch requirejs (see: NOTES)
-#	make patched-requirejs
-	# NOTE: this may break on some systems due to a dependency issue...
-#	$(ELECTRON_REBUILD)
+$(NODE_DIR): package.json package-lock.json
+	npm ci
 	@touch "$@"
 
 
@@ -861,9 +791,8 @@ electron-target: $(TARGET_DIR)/$(ELECTRON_DIST)
 .PRECIOUS: $(TARGET_DIR)/$(ELECTRON_DIST)
 $(TARGET_DIR)/$(ELECTRON_DIST):
 	$(MD) "$(@D)"
-	wget \
-		-nc "$(ELECTRON_DOWNOAD_URL)/$(@F)" \
-		-O "$@"
+	wget "$(ELECTRON_DOWNOAD_URL)/$(@F)" -O "$@.tmp"
+	mv "$@.tmp" "$@"
 
 
 # pack app.asar...
@@ -874,18 +803,32 @@ $(TARGET_DIR)/$(ELECTRON_DIST):
 # 	...should we bakup the original package.json???
 #$(BUILD_DIR)/app.asar:
 #	make check $(PACK_FULL)
-$(BUILD_DIR)/app.asar: $(PACK_FULL)
+$(BUILD_DIR)/app.asar: $(PACK_FULL) Makefile $(ARCHIVE_TOOLS)
+	$(MD) "$(BUILD_DIR)/$(APP_NAME)/archive"
+	cp $(ARCHIVE_TOOLS) "$(BUILD_DIR)/$(APP_NAME)/archive/"
 	# update package.json to start electron...
-	cd "$(BUILD_DIR)/$(APP_NAME)/" ; \
-		$(SED) -i 's/"index.html"/"e.js"/g' package.json
+	cd "$(BUILD_DIR)/$(APP_NAME)/" && \
+		$(SED) 's/"index.html"/"e.js"/' package.json > package.json.tmp \
+		&& mv package.json.tmp package.json
 	# remove electron from the dist...
 	rm -rf "$(BUILD_DIR)/$(APP_NAME)/$(NODE_DIR)/electron"
-	cd "$(BUILD_DIR)" ; \
-		$(ASAR) p "$(APP_NAME)" app.asar \
-			--exclude-hidden \
-			--unpack-dir node_modules/sharp
+	$(ASAR) p "$(BUILD_DIR)/$(APP_NAME)" "$@" \
+		--exclude-hidden \
+		--unpack-dir 'node_modules/{sharp,sharp-phash,@img}'
 
 
+ifeq ($(TARGET_OS),darwin)
+MAC_INPUTS = $(TARGET_DIR)/$(ELECTRON_DIST) $(BUILD_DIR)/app.asar \
+	$(BUILD_INFO) $(LICENSE) scripts/package-macos.sh scripts/check-dist.js
+MAC_PACKAGE = node scripts/check-dist.js --electron "$<" && \
+	bash scripts/package-macos.sh "$<" "$@" "$(APP_NAME)" "$(APP_VERSION)" "$(BUILD_DIR)"
+
+$(BUILD_DIR)/$(APP_NAME)-%.unpacked: $(MAC_INPUTS)
+	$(MAC_PACKAGE)
+
+$(BUILD_DIR)/$(APP_NAME)-%.repack.zip: $(MAC_INPUTS)
+	$(MAC_PACKAGE)
+else
 # build the app dir...
 # NOTE: the "/" here is significant -- it prevents conflicts with other 
 # 	rules...
@@ -895,7 +838,8 @@ $(BUILD_DIR)/app.asar: $(PACK_FULL)
 #$(BUILD_DIR)/$(APP_NAME)-%/: $(TARGET_DIR)/$(ELECTRON_DIST) \
 .PRECIOUS: $(BUILD_DIR)/$(APP_NAME).app/
 $(BUILD_DIR)/$(APP_NAME).app/: $(TARGET_DIR)/$(ELECTRON_DIST) \
-		$(BUILD_DIR)/app.asar $(BUILD_INFO) $(LICENSE)
+		$(BUILD_DIR)/app.asar $(BUILD_INFO) $(LICENSE) scripts/check-dist.js
+	node scripts/check-dist.js --electron "$<"
 	unzip -u "$<" -d "$@" 
 	cp -r $(BUILD_DIR)/app.asar* "$@/$(ASAR_PATH)/"
 	mv "$@/LICENSE{,.electron}"
@@ -920,7 +864,8 @@ $(BUILD_DIR)/$(APP_NAME).app/: $(TARGET_DIR)/$(ELECTRON_DIST) \
 # XXX need to setup app icons...
 # XXX either keep in sync with the repack version or abstract the actions...
 $(BUILD_DIR)/$(APP_NAME)-%.in-place.zip: $(TARGET_DIR)/$(ELECTRON_DIST) \
-		$(BUILD_DIR)/app.asar $(BUILD_INFO)
+		$(BUILD_DIR)/app.asar $(BUILD_INFO) scripts/check-dist.js
+	node scripts/check-dist.js --electron "$<"
 	cp "$<" "$@.tmp"
 #	# setup macos Info.plist config files...
 #	# XXX
@@ -959,6 +904,7 @@ $(BUILD_DIR)/$(APP_NAME)-%.repack.zip: $(BUILD_DIR)/$(APP_NAME)-%/
 	$(MD) "$(@D)"
 	$(call zipFrom,$<,$@,*)
 
+endif
 
 # collect the built package to $(DIST_DIR)
 # XXX need to take nw/el version part into account (???)

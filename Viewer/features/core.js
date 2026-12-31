@@ -760,7 +760,13 @@ var LifeCycleActions = actions.Actions({
 
 			// electron...
 			} else if(runtime.electron){
-				$(window).on('beforeunload', stop)
+				this.__stop_handler = function(evt){
+					if(that.confirmClose && !that.confirmClose()){
+						evt.preventDefault()
+						evt.originalEvent.returnValue = false
+						return }
+					stop() }
+				$(window).on('beforeunload', this.__stop_handler)
 
 			// node...
 			} else if(runtime.node){
@@ -2167,13 +2173,11 @@ var JournalActions = actions.Actions({
 		function(journal, filter){
 			var that = this
 			journal.forEach(function(e){
-				;(typeof(filter) == 'function'?
-						filter.call(that, e)
-						: true)
-					&& that
-						.focusImage(e.current)
-						// run action...
-						[e.action].apply(that, e.args) }) }],
+				if(typeof(filter) == 'function' && !filter.call(that, e)){ return }
+				that.focusImage(e.current)
+				var replay = that.getActionAttr(e.action, 'replay')
+				var run = () => that[e.action].apply(that, e.args)
+				replay ? replay.call(that, e, run) : run() }) }],
 
 	// XXX needs very careful revision...
 	// 		- should this be thread safe??? (likely not)
@@ -2319,7 +2323,8 @@ var JournalActions = actions.Actions({
 				count = c }
 
 			this.runJournal(
-				rjournal.splice(l-count || 0, count),
+				// Undo pushes the most recent action first.
+				rjournal.splice(l-count || 0, count).reverse(),
 				// skip actions not undoable and push them back to the journal...
 				function(e){
 					var redo = e.undone
@@ -2983,19 +2988,9 @@ function(title, func){
 			if(inputs[0] == 'sync' || inputs[0] == 'async'){
 				var [sync, [items, ...args]] = [inputs.shift(), inputs] }
 
-			// XXX see arg_handler(..) note below...
-			var q
-
-			// pre-process args (sync)...
-			arg_handler
-				&& (inputs = arg_handler.call(this, 
-					sync == 'sync' ? 
-						sync 
-						// XXX should this be a queue???
-						// 		...seems like this is either 'sync' or 
-						// 		undefined but never a queue at this stage...
-						: q, 
-					...inputs))
+			// A chained handler may need to finish another queue first.
+			if(arg_handler){
+				inputs = arg_handler.call(this, sync == 'sync' ? sync : undefined, ...inputs) }
 			// special-case: empty inputs -- no need to handle anything...
 			if(inputs instanceof Array 
 					&& (inputs.length == 0
@@ -3022,23 +3017,19 @@ function(title, func){
 						.flat()) }
 			// queue mode...
 			} else {
-				// prep queue...
-				q = that.queue(title,
-					Object.assign(
-						{},
-						opts || {},
-						{ 
-							__session_task__: !!action.__session_task__,
-							handler: function([item, args]){
-								// XXX is this correct in all cases...
-								item = item instanceof Array ?
-									item.flat()
-									: item
-								return func.call(that, item, ...(args || [])) }, 
-						}))
-				q.title = action.name 
-
 				var run = function([items, ...args]){
+					// Acquire the queue only once the inputs are ready. A queue
+					// captured before awaiting them may already be finalized.
+					if(Array.isArray(items) && !items.length){
+						return that.queues[title] || [] }
+					var q = that.queue(title, Object.assign({}, opts || {}, {
+						__session_task__: !!action.__session_task__,
+						handler: function([item, args]){
+							item = item instanceof Array ? item.flat() : item
+							return func.call(that, item, ...(args || [])) },
+					}))
+					q.title = action.name
+
 					// fill the queue...
 					// NOTE: we are also adding a ref to args here to keep things consistent...
 					args.length > 0
@@ -3053,26 +3044,13 @@ function(title, func){
 							.map(function(e){ 
 								return [e, ...args] }) 
 						: [[items, ...args]])
-					return q
-			   			.then(function(res){ 
-							// XXX we need to flatten this once and in-place...
-							// 		...if we keep this code it will copy res 
-							// 		on each call...
-							// 		...if we splice the flattened data back 
-							// 		into res it will be done on each call...
-							//return res && res.flat() }) } } 
-							// NOTE: we are compensating for this not being flat
-							// 		in the queue handler above...
-							return res }) } } 
+					return q.promise() } }
 
-			// run...
-			return (inputs instanceof Promise 
+			// Propagate preparation errors to the caller. A failed batch
+			// must not abort an unrelated batch sharing the same title.
+			return (inputs instanceof Promise
 					|| inputs instanceof runner.FinalizableQueue) ?
-				inputs.then(
-					function(items){
-						return run([items, ...args]) },
-					function(){
-						q && q.abort() })
+				inputs.then(function(items){ return run([items, ...args]) })
 				: run(inputs) }),
    		{
 			title,

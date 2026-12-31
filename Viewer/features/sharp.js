@@ -22,7 +22,6 @@ try{
 }
 
 if(typeof(process) != 'undefined'){
-	var cp = requirejs('child_process')
 	var fse = requirejs('fs-extra')
 	var pathlib = requirejs('path')
 	//var glob = requirejs('glob')
@@ -46,6 +45,8 @@ if(typeof(process) != 'undefined'){
 
 
 //---------------------------------------------------------------------
+
+var metadataReads = new WeakMap()
 
 var normalizeOrientation =
 module.normalizeOrientation =
@@ -290,14 +291,17 @@ var SharpActions = actions.Actions({
 						return runner.SKIP }
 					return [[
 						// source...
-						this.getImagePath(gid),
+						// A dropped file has a native path. URL escaping would
+						// change literal percent signs and hashes on disk.
+						options.literalName ?
+							pathlib.resolve(image.base_path || this.location.path || '.', image.path)
+							: this.getImagePath(gid),
 						// target...
 						pathlib.resolve(
-							this.location.path,
+							this.location.path || '.',
 							pathlib.join(
-								path, 
-								// if name is not a pattern do not re-format it...
-								name.includes('%') ?
+								path,
+								!options.literalName && name.includes('%') ?
 									this.formatImageName(name, gid, data || {})
 									: name)),
 						// image data...
@@ -311,6 +315,10 @@ var SharpActions = actions.Actions({
 					]] }),
 			// do the actual resizing (global queue)...
 			function([source, to, image={}], size, _, options={}){
+				// The direct queue path preserves the session queue's nested
+				// tuple, while background dispatch already flattened it.
+				if(Array.isArray(source)){
+					;[source, to, image={}] = source }
 				// handle skipped items -- source, to and image are undefined...
 				if(source == null){
 					return undefined }
@@ -401,11 +409,11 @@ var SharpActions = actions.Actions({
 												image.orientation
 													&& this.rotate(image.orientation)
 												image.flipped
-													&& image.flipped.includes('horizontal')
-													&& this.flip() }
-												image.flipped
 													&& image.flipped.includes('vertical')
-													&& this.flop() 
+													&& this.flip()
+												image.flipped
+													&& image.flipped.includes('horizontal')
+													&& this.flop() }
 											// XXX CROP
 											//if(crop){
 											//	// XXX
@@ -417,7 +425,10 @@ var SharpActions = actions.Actions({
 											fit: fit,
 											withoutEnlargement: !enlarge,
 										})
-										.withMetadata()
+										// Once the edit is baked into the pixels, leaving
+										// EXIF orientation intact applies the transform twice.
+										.withMetadata(transform && (image.orientation != null || image.flipped)
+											? {orientation: 1} : {})
 										.toFile(to) 
 										.then(function(){
 											// XXX what should we return???
@@ -519,15 +530,8 @@ var SharpActions = actions.Actions({
 							// NOTE: this is done once per image...
 							// NOTE: we can't do this once per call as images can
 							// 		have different .base_path's...
-							set_hidden_attrib 
-								&& (process.platform == 'win32' 
-									|| process.platform == 'win64')
-								&& name.includes(index_dir)
-								&& cp.spawn('attrib', ['+h', 
-									pathlib.resolve(
-										base,
-										name.split(index_dir)[0], 
-										index_dir)]) 
+							if(set_hidden_attrib && process.platform == 'win32' && name.includes(index_dir)){
+								file.hideDirectory(pathlib.resolve(base, name.split(index_dir)[0], index_dir)) }
 							set_hidden_attrib = false
 
 							// NOTE: we are 'sync' here for several reasons, mainly because
@@ -700,12 +704,8 @@ var SharpActions = actions.Actions({
 							// NOTE: this is done once per image...
 							// NOTE: we can't do this once per call as images can
 							// 		have different .base_path's...
-							set_hidden_attrib 
-								&& (process.platform == 'win32' 
-									|| process.platform == 'win64')
-								&& target.includes(index_dir)
-								&& cp.spawn('attrib', ['+h', 
-									pathlib.join(target.split(index_dir)[0], index_dir)]) 
+							if(set_hidden_attrib && process.platform == 'win32' && target.includes(index_dir)){
+								file.hideDirectory(pathlib.join(target.split(index_dir)[0], index_dir)) }
 							set_hidden_attrib = false
 
 							// NOTE: we are 'sync' here for several reasons, mainly because
@@ -849,11 +849,16 @@ var SharpActions = actions.Actions({
 					return }
 
 				// XXX handle/report errors...
-				return sharp(that.getImagePath(gid))
+				// The load queue and visible ribbons can request the same
+				// photo many times before the first decoder finishes.
+				if(!force && metadataReads.has(img)){
+					return metadataReads.get(img) }
+				var reading = sharp(path)
 					.metadata()
 					.then(function(metadata){
-						// no metadata...
-						if(metadata == null){
+						// A late read belongs only to the original record. An
+						// archive switch can reuse the same gid during decoding.
+						if(metadata == null || that.images?.[gid] !== img){
 							return }
 
 						var o = normalizeOrientation(metadata.orientation)
@@ -864,28 +869,15 @@ var SharpActions = actions.Actions({
 						;(force || img.flipped == null)
 							&& (img.flipped = o.flipped)
 
-						// mark metadata as partially read...
-						// NOTE: this will intentionally overwrite the 
-						// 		previous reader mark/mode...
-						img.metadata =
-							Object.assign(
-								img.metadata || {}, 
-								{ 
+						// A full read (including sidecar overrides) can finish
+						// while Sharp is decoding the orientation.
+						if(force || img.metadata?.ImageGridMetadata !== 'full'){
+							var exif = metadata.exif && exifReader(metadata.exif)
+							img.metadata = Object.assign(img.metadata || {},
+								exif && exifReader2exiftool(exif, metadata.xmp), {
 									ImageGridMetadataReader: 'sharp/exif-reader/ImageGrid',
-									// mark metadata as partial read...
-									// NOTE: partial metadata will get reread by 
-									// 		the metadata feature upon request...
-									ImageGridMetadata: 'partial', 
-								})
-
-						// read the metadata...
-						// XXX this can err on some images, need to handle this...
-						var exif = metadata.exif 
-							&& exifReader(metadata.exif) 
-						exif
-							&& Object.assign(
-								img.metadata, 
-								exifReader2exiftool(exif, metadata.xmp))
+									ImageGridMetadata: 'partial',
+								}) }
 
 						// if image too large, generate preview(s)...
 						// XXX EXPERIMENTAL...
@@ -902,12 +894,18 @@ var SharpActions = actions.Actions({
 									base_path,
 									logger) }
 
-						that.markChanged
-							&& that.markChanged('images', [gid])
+						if(!force && that.queueCachedImage){
+							that.queueCachedImage(gid)
+						} else {
+							that.markChanged && that.markChanged('images', [gid]) }
 						that.ribbons
 							&& that.ribbons.updateImage(gid) 
 
-						return gid }) })],
+						return gid })
+				if(force){ return reading }
+				var task = reading.finally(() => metadataReads.delete(img))
+				metadataReads.set(img, task)
+				return task })],
 	cacheAllMetadata: ['- Sharp/Image/',
 		'cacheMetadata: "all" ...'],
 
@@ -971,6 +969,10 @@ var SharpActions = actions.Actions({
 			saving the changes correctly and allow the user to leave the index...
 		`,
 		function(options={}){
+			var owner = this
+			var location = this.location
+			var revision = this.__index_revision
+			var token = this.__save_token
 			var context = 
 				options.linked === false ? 
 					this 
@@ -991,7 +993,15 @@ var SharpActions = actions.Actions({
 					&& context.makePreviews(),
 			// save...
 			]).then(function(){
-				context.saveIndex() }) }],
+				if(owner.location !== location){
+					return }
+				if(context !== owner && (owner.__index_revision !== revision
+						|| owner.__save_token !== token)){
+					// The linked snapshot predates a foreground edit or save.
+					// Leave its shared preview updates dirty for the next save.
+					owner.markChanged('images')
+					return }
+				return context.saveIndex() }) }],
 })
 
 
@@ -1020,7 +1030,14 @@ module.Sharp = core.ImageGridFeatures.Feature({
 		[['loadIndex',
 				'loadImages', 
 				'loadNewImages'],
-			'cacheMetadata: "all"'],
+			function(res){
+				var that = this
+				// Post-handlers run even when a load failed. Preserve the
+				// original read error and do not touch the previous session.
+				res.then(function(){
+					return that.config['cache-metadata-on-load'] !== false
+						&& that.images && that.cacheMetadata('all')
+				}, function(){}).catch(function(err){ console.error(err) }) }],
 
 		// set orientation if not defined...
 		// NOTE: progress on this is not shown so as to avoid spamming 

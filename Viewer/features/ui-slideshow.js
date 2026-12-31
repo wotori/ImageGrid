@@ -327,53 +327,54 @@ module.Slideshow = core.ImageGridFeatures.Feature({
 			function(){
 				var that = this
 
-				if(!this.dom){
-					return
-				}
+				if(!this.dom || !this.dom[0] || this.toggleSlideshow('?') != 'on'){
+					this.__stopSlideshowEvents && this.__stopSlideshowEvents()
+					return }
 
-				var running = this.toggleSlideshow('?') == 'on' 
-				var toggle_debounce = false
+				// Resetting the timer runs this action again while already playing.
+				if(this.__stopSlideshowEvents){
+					return }
 
-				// toggle on click...
-				var toggle = this.__slideshow_toggle_handler
-					= this.__slideshow_toggle_handler
-						|| function(){
-							if(!toggle_debounce){
-								that.toggleSlideshowTimer() 
-								toggle_debounce = true
-								setTimeout(function(){ 
-									toggle_debounce = false 
-								}, that.config['image-click-debounce-timeout'] || 100) } }
-				running ?
-					this.dom.on('click', toggle)
-					: this.dom.off('click', toggle)
+				var dom = this.dom
+				var win = dom[0].ownerDocument.defaultView
+				var debounce
+				var resume = false
+				function toggle(){
+					if(!debounce){
+						debounce = setTimeout(function(){
+							debounce = null
+						}, that.config['image-click-debounce-timeout'] || 100)
+						that.toggleSlideshowTimer() } }
 
-				// toggle on blur/focus...
-				if(this.config['slideshow-pause-on-blur'] !== false){
-					var user_paused = false
-					var focus_debounce = false
-					var blur = this.__slideshow_blur_handler
-						= this.__slideshow_blur_handler
-							|| function(){
-								if(!focus_debounce){
-									user_paused = that.toggleSlideshowTimer('?') == 'paused' 
-									that.toggleSlideshowTimer('paused') 
-									focus_debounce = true } }
-					var focus = this.__slideshow_focus_handler
-						= this.__slideshow_focus_handler
-							|| function(){
-								focus_debounce = false
-								user_paused 
-									|| that.toggleSlideshowTimer('running') }
-					running ?
-						this.dom
-							.on('blur', blur)
-							.on('focus', focus)
-						: this.dom
-							.off('blur', blur)
-							.off('focus', focus)
-				}
-			}],
+				// Listen on the window even when the viewer has never been clicked.
+				function blur(){
+					var pause = that.config['slideshow-pause-on-blur']
+					if(pause !== false && pause !== 'off'
+							&& that.toggleSlideshowTimer('?') == 'running'){
+						resume = true
+						that.toggleSlideshowTimer('paused') } }
+				function focus(){
+					// DOM focus can move between controls in a background
+					// window while another native window is still active.
+					if(resume && dom[0].ownerDocument.appWindowFocused !== false){
+						resume = false
+						that.toggleSlideshowTimer('?') == 'paused'
+							&& that.toggleSlideshowTimer('running') } }
+
+				dom.on('click', toggle)
+				win.addEventListener('blur', blur)
+				win.addEventListener('viewer-blur', blur)
+				win.addEventListener('focus', focus)
+				win.addEventListener('viewer-focus', focus)
+				if(dom[0].ownerDocument.appWindowFocused === false){ blur() }
+				this.__stopSlideshowEvents = function(){
+					clearTimeout(debounce)
+					dom.off('click', toggle)
+					win.removeEventListener('blur', blur)
+					win.removeEventListener('viewer-blur', blur)
+					win.removeEventListener('focus', focus)
+					win.removeEventListener('viewer-focus', focus)
+					delete this.__stopSlideshowEvents } }],
 
 		// pause/resume slideshow on modal stuff...
 		['firstModalOpen',

@@ -13,3 +13,6 @@ Session.vim
 node_modules
 targets
 *.egg-info
+/Viewer/version.js
+
+/Viewer/desktop.html

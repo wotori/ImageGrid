@@ -68,6 +68,8 @@ module.MAIN_COLLECTION_GID = '0'
 
 var COLLECTION_TRANSFER_CHANGES =
 module.COLLECTION_TRANSFER_CHANGES = [
+	'sort_order',
+	'sort_cache',
 	'metadata',
 	'data',
 ]
@@ -395,7 +397,7 @@ var CollectionActions = actions.Actions({
 		NOTE: when current collection is removed from .collections this 
 			will not save state when loading another collection...
 		`,
-		function(collection){
+		function(collection, wait=false){
 			var that = this
 			var force = collection == '!'
 			collection = collection == '!' ? 
@@ -438,13 +440,16 @@ var CollectionActions = actions.Actions({
 					crop_mode == 'all' ? 'crop': null) }
 
 			// load collection...
-			// XXX should this be sync???
-			//return this.ensureCollection(collection)
-			this.ensureCollection(collection)
+			// Keep the interactive chaining API. CLI callers must await errors.
+			var loading = this.ensureCollection(collection)
 				.then(function(){
+					if(that.collections?.[collection] !== collection_data){
+						if(wait){ throw new Error('Collection changed while loading: '+ collection) }
+						return }
 					var data = collection_data.data
 
 					if(!data){
+						if(wait){ throw new Error('Missing collection data: '+collection) }
 						return }
 
 					// current...
@@ -494,7 +499,8 @@ var CollectionActions = actions.Actions({
 									// cleanup...
 									if(collection == null){
 										delete this.location.collection } } }, 
-							collection) }) }],
+							collection) })
+			if(wait){ return loading } }],
 	// XXX should this call .loadCollection('!') when saving to current
 	// 		collection???
 	// 		This would reaload the view to a consistent (just saved) 
@@ -1164,6 +1170,11 @@ var CollectionActions = actions.Actions({
 				var s = res.collections[title] = { title: title }
 				if(state.gid){
 					s.gid = state.gid }
+				// An in-memory recovery snapshot must retain the lazy loader.
+				if(mode == 'full' && state.path){
+					s.path = state.path }
+				if(state.bookmark_metadata){
+					s.bookmark_metadata = JSON.parse(JSON.stringify(state.bookmark_metadata)) }
 				var data = ((mode == 'base' && state.crop_stack) ? 
 						(state.crop_stack[0] || state.data)
 						: state.data)
@@ -1206,6 +1217,7 @@ var CollectionActions = actions.Actions({
 			&& this.collectionUnloaded('*')
 		delete this.collections
 		delete this.__collection_order
+		delete this.__running_collection_ensure
 		delete this.location.collection }],
 
 
@@ -1443,7 +1455,7 @@ module.Collection = core.ImageGridFeatures.Feature({
 
 				var changed = change_tags 
 					.filter(function(tag){
-						return changes[tag] === true })
+						return changes[tag] === true || Array.isArray(changes[tag]) })
 
 				if(changed.length > 0 && this.changes[id] !== true){
 					this.changes[id] = (this.changes[id] || [])
@@ -1596,7 +1608,7 @@ module.Collection = core.ImageGridFeatures.Feature({
 				if((full.length > 0 || partial.length > 0)
 						&& res.raw.collections){
 					// select the actual changed collection list...
-					changed = changes === true ? 
+					var changed = changes === true ?
 						Object.keys(res.raw.collections)
 						: (full).concat(partial)
 
@@ -1627,6 +1639,7 @@ module.Collection = core.ImageGridFeatures.Feature({
 									|| res.changes[id].indexOf('metadata') >= 0){
 								res.index[path +'/metadata'] = metadata }
 							Object.keys(raw)
+								.filter(key => key != 'bookmark_metadata')
 								.forEach(function(key){ metadata[key] = raw[key] })
 
 							raw.date = res.date
@@ -1927,7 +1940,8 @@ module.CollectionTags = core.ImageGridFeatures.Feature({
 
 				return function(){
 					// save local tags...
-					var local_tags = this.collections[title].local_tags = {}
+					// Preserve sidecars loaded by a Viewer without local tag editing.
+					var local_tags = this.collections[title].local_tags ??= {}
 					local_tag_names
 						.forEach(function(tag){ 
 							/* XXX not sure which approach is better, 
@@ -2018,12 +2032,12 @@ module.CollectionTags = core.ImageGridFeatures.Feature({
 							if(!c || !c.data){
 								return }
 
-							var t = (c.data.tags || {}).tags || {}
+							// Read the serialized map, not the live Tags.tags method.
+							// A Set would become {} on the next JSON save.
+							var t = json.collections[title].data.tags?.tags || {}
 							var lt = c.local_tags = c.local_tags || {}
-
-							;(that.config['collection-local-tags'] || [])
-								.forEach(function(tag){
-									lt[tag] = new Set(lt[tag] || t[tag] || []) }) }) }],
+							for(var tag of ['bookmark', 'marked', ...(that.config['collection-local-tags'] || [])]){
+								if(t[tag]){ lt[tag] = [...t[tag]] } } }) }],
 	],
 })
 
@@ -2924,12 +2938,7 @@ var FileSystemCollectionActions = actions.Actions({
 	// 	}
 	collections: null,
 
-	// XXX this does not work for merged indexes as each index has 
-	// 		different gids and paths for same collection title...
-	// 		...need to merge these correctly...
-	// 			- merge collections by title
-	// 			- multiple gids
-	// 			- multiple paths
+	// A title is only unique within one source index.
 	collectionPathLoader: ['- Collections/',
 		{collectionFormat: 'path'},
 		function(title, state, logger){ 
@@ -2939,11 +2948,16 @@ var FileSystemCollectionActions = actions.Actions({
 			if(state.data){
 				return }
 
+			var source = this.location.collectionSource || this.location
+			if((source.loaded || []).length > 1){
+				return Promise.reject(new Error(
+					'Open a single source index to load collection "'+ title +'"')) }
+
 			// XXX get a logger...
 			logger = logger || this.logger
 			logger = logger && logger.push('Load')
 
-			return Promise.all((this.location.loaded || [this.location.path])
+			return Promise.all((source.loaded || [source.path])
 				.map(function(path){
 					path = util.normalizePath([
 						path,
@@ -2952,11 +2966,21 @@ var FileSystemCollectionActions = actions.Actions({
 						state.path,
 					].join('/'))
 
-					return file.loadIndex(path, false, logger)
+					return file.loadIndex(path, false, source.from, logger)
 						.then(function(res){
-							// load the collection data...
-							that.collections[title].data = 
-								that.prepareIndexForLoad(res[path]).data }) })) }],
+							if(that.collections?.[title] !== state){
+								throw new Error('Collection changed while loading: '+ title) }
+							if(!res[path]?.data){
+								throw new Error('Missing collection data: '+ title) }
+							var prepared = that.prepareIndexForLoad(res[path])
+							state.data = prepared.data
+							state.bookmark_metadata = prepared.bookmark_metadata
+							// A full save may visit an unopened collection. Preserve
+							// its own marks, independently of the active view.
+							if(res[path].bookmarked || res[path].marked){
+								state.local_tags ??= {}
+								state.local_tags.bookmark = state.data.tags.values('bookmark')
+								state.local_tags.marked = state.data.tags.values('marked') } }) })) }],
 
 	// XXX revise...
 	// XXX this should be generic... (???)

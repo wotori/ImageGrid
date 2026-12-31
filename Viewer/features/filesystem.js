@@ -10,11 +10,8 @@
 // XXX this should not be imported!!!
 // 		...something wrong with requirejs(..)
 if(typeof(process) != 'undefined'){
-	var child_process = requirejs('child_process')
 	var fse = requirejs('fs-extra')
 	var pathlib = requirejs('path')
-	var glob = requirejs('glob')
-	var wglob = requirejs('wildglob')
 
 	var file = require('imagegrid/file') }
 
@@ -166,7 +163,8 @@ var IndexFormatActions = actions.Actions({
 				//: null
 			changes = changes === null ? true : changes
 			return {
-				date: json.date || Date.timeStamp(),
+				date: json.date || (typeof(file) != 'undefined' ?
+					file.saveTimestamp() : Date.timeStamp(true)),
 				changes: changes,
 				raw: json,
 				index: {},
@@ -209,6 +207,9 @@ module.IndexFormat = core.ImageGridFeatures.Feature({
 // FS Info... (XXX cleanup???)
 
 var FileSystemInfoActions = actions.Actions({
+	verifyCachedPreview: ['- File/',
+		function(img){
+			return verifyOriginal(img, img.base_path || this.location.path || '.') }],
 })
 
 
@@ -234,13 +235,156 @@ module.FileSystemInfo = core.ImageGridFeatures.Feature({
 // Loader... 
 
 
+async function checkDirectory(path){
+	var stat = await fse.stat(path)
+	if(!stat.isDirectory()){
+		throw new Error('Not a directory: '+ path) }
+	await fse.access(path, fse.constants.R_OK) }
+
+// A scan belongs to the archive and collection that started it.
+// Validate immediately before mutating the model, after the last await.
+function scanGuard(context){
+	var location = context.location
+	var path = location.path
+	var images = context.images
+	var data = context.data
+	return function(){
+		if(context.location !== location || context.location.path !== path
+				|| context.images !== images || context.data !== data){
+			throw new Error('Archive changed during synchronization. Please retry.') } } }
+
+// Only a missing file in an accessible directory is a removal candidate.
+// Validate all sources before applying any changes, including on a linked
+// index where an unavailable drive could otherwise look like an empty one.
+async function findMissing(context, check_previews){
+	var images = context.images
+	var location = context.location
+	var keys = images.keys()
+	var roots = new Set(location.loaded || [location.path])
+	var changes = []
+	var found = new Set()
+	var verify = async function(){
+		if(context.images !== images || context.location !== location){
+			throw new Error('Index changed while checking files') }
+		for(var root of roots){
+			await checkDirectory(root) }
+		if(location.load == 'loadIndex'){
+			for(var root of location.loaded || [location.path]){
+				await checkDirectory(pathlib.join(root, context.config['index-dir'])) } } }
+	var missing = async function(path, preview=false){
+		try {
+			await fse.access(path, fse.constants.R_OK)
+			return false
+		} catch(err){
+			if(err.code != 'ENOENT'){
+				throw err }
+			if(!preview){
+				await checkDirectory(pathlib.dirname(path)) }
+			return true } }
+	await verify()
+	for(var i = 0; i < keys.length; i += 100){
+		var batch = await Promise.all(keys.slice(i, i + 100).map(async function(gid){
+			var image = images[gid]
+			var root = image.base_path || location.path
+			roots.add(root)
+			var original = image.path && await missing(pathlib.resolve(root, image.path))
+			if(image.path && !original){
+				found.add(root) }
+			var previews = []
+			if(check_previews){
+				for(var size in image.preview || {}){
+					if(await missing(pathlib.resolve(root, image.preview[size]), true)){
+						previews.push(size) } } }
+			if(original || previews.length){
+				return {gid, original, previews, root} } }))
+		changes.push(...batch.filter(Boolean)) }
+	await verify()
+	for(var change of changes){
+		if(change.original && !found.has(change.root)){
+			throw new Error('No originals found. Check the source before removing images: '+ change.root) } }
+	return changes }
+
+
+// A fresh scan knows paths, not which old previews or selections belong
+// to those files. Allocate new identities without scanning every old ID.
+function freshImages(existing){
+	var ids = new data.Data()
+	var incoming = new images.Images()
+	return {
+		images: incoming,
+		add: function(img){
+			var gid
+			do { gid = ids.newGID() }
+			while(gid in existing || gid in incoming)
+			img.id = gid
+			incoming[gid] = img
+			return gid } } }
+
+
+// A case-only rename can leave both spellings accessible on one volume.
+// Compare actual file identities for possible aliases only. Never collapse
+// separate directory entries on a case-sensitive filesystem.
+async function scanAliases(loaded, scanned, root){
+	var fold = name => name.normalize('NFC').toLowerCase()
+	var names = new Set(scanned.map((gid, img) => pathlib.normalize(img.path)))
+	var unmatched = new Map()
+	for(var [name, img] of loaded){
+		if(!names.has(name)){
+			var key = fold(name)
+			if(!unmatched.has(key)){ unmatched.set(key, []) }
+			unmatched.get(key).push(img) } }
+	var aliases = new Map()
+	for(var name of names){
+		if(loaded.has(name)){ continue }
+		var candidates = unmatched.get(fold(name))
+		if(!candidates){ continue }
+		var file = await fse.stat(pathlib.resolve(root, name), {bigint: true})
+		for(var img of candidates){
+			var path = pathlib.resolve(img.base_path || root, img.path)
+			var old = await fse.stat(path, {bigint: true}).catch(function(err){
+				if(err.code != 'ENOENT'){ throw err } })
+			if(old && old.ino && old.dev == file.dev && old.ino == file.ino){
+				aliases.set(name, img)
+				break } } }
+	return aliases }
+
+
+// A saved selection identifies the indexed photo, not whatever happens
+// to occupy its old path. This holds even when no preview was generated.
+function checkOriginal(img, stat){
+	var saved = new Date(img.mtime).getTime()
+	if((Number.isFinite(img.size) && img.size !== stat.size) ||
+			(img.mtime && Number.isFinite(saved) && stat.mtime && saved !== stat.mtime.getTime())){
+		throw new Error('Original changed since indexing: '+img.path
+			+'. Verify the original or import the replacement under a new name.') } }
+
+async function verifyOriginal(img, base){
+	if(!img.path || (!img.mtime && !Number.isFinite(img.size))){ return }
+	try { checkOriginal(img, await fse.stat(pathlib.resolve(base, img.path))) }
+	catch(err){
+		// The Viewer also supports offline originals with local previews.
+		if(err.code !== 'ENOENT'){ throw err } } }
+
+
+function removeFromView(view, gids, removed){
+	view.clear(gids)
+	view.tags?.remove(gids)
+	var changed = []
+	for(var key of ['sort_order', 'sort_cache']){
+		for(var name of Object.keys(view[key] || {})){
+			var order = view[key][name]
+			if(Array.isArray(order) && order.some(id => removed.has(id))){
+				view[key][name] = order.filter(id => !removed.has(id))
+				if(!changed.includes(key)){ changed.push(key) } } } }
+	return changed }
+
+
 // NOTE: this will also manage .location.from
 var FileSystemLoaderActions = actions.Actions({
 	config: {
 		// NOTE: this will not match "dot filenames", this is done 
 		// 		intentionally to avoid the previews MAC computers 
 		// 		generate all over the place...
-		// XXX make the pattern case-agnostic (see .imageFilePattern)
 		'image-file-pattern': '*.@(jpg|jpeg|png|svg|gif)',
 
 		'image-file-read-stat': true,
@@ -251,8 +395,13 @@ var FileSystemLoaderActions = actions.Actions({
 
 	// NOTE: this is not called too often thus there is not need to cache...
 	get imageFilePattern(){
-		return this.config['image-file-pattern']
-			.replace(/([a-z]+)/g, 
+		var pattern = this.config['image-file-pattern']
+		// Camera folders may contain .Jpg and .JpEg beside .JPG. Match
+		// each letter on case-sensitive drives, leaving custom globs alone.
+		if(/^\*\.@\([a-z]+(?:\|[a-z]+)*\)$/.test(pattern)){
+			return pattern.replace(/[a-z]/g, c => '['+c+c.toUpperCase()+']') }
+		return pattern
+			.replace(/([a-z]+)/g,
 				function(e){ 
 					return e +'|'+ e.toUpperCase() }) },
 	set imageFilePattern(value){
@@ -286,40 +435,27 @@ var FileSystemLoaderActions = actions.Actions({
 			if(path == null){
 				logger && logger.emit('error: no path given')
 				return Promise.reject('no path given') }
-			path = util.normalizePath(path)
+			// Resolve parent references before slash normalization. Reusing
+			// a relative load path as a save destination can double its prefix.
+			path = util.normalizePath(pathlib.resolve(path))
 
 			if(from_date && from_date.emit != null){
 				logger = from_date
 				from_date = null }
 
 			return file.loadIndex(path, index_dir, from_date, logger)
-				.then(function(res){
+				.then(async function(res){
 					var force_full_save = false
 
-					// skip nested paths...
-					// XXX make this optional...
-					var skipped = new Set()
-					var paths = Object.keys(res)
-					// no indexes found...
-					if(paths.length == 0){
-						logger && logger.emit('error: no index in', path)
-						return Promise.reject('no index in: '+ path) }
-					paths
-						.forEach(function(p){
-							// already removed...
-							if(skipped.has(p) >= 0){
-								return }
-							paths
-								// get all paths that fully contain p...
-								.filter(function(o){
-									return o != p 
-										&& o.indexOf(p) == 0 })
-								// drop all nested (longer) paths...
-								.forEach(function(e){
-									skipped.add(e)
-									delete res[e] }) })
-					// keep only the valid paths...
-					paths = Object.keys(res).sort()
+					// Explicit index directories are read directly, but image
+					// paths and subsequent saves are relative to the shoot.
+					if(pathlib.basename(path) == index_dir){
+						var contents = res[path]
+						path = util.normalizePath(pathlib.dirname(path))
+						res = { [path]: contents } }
+
+					// file.getIndexes already removes nested directories.
+					var paths = Object.keys(res).sort()
 
 					var index
 					var base_path
@@ -338,7 +474,8 @@ var FileSystemLoaderActions = actions.Actions({
 						// build the data from images...
 						if(res[k].data == null){
 							res[k].data = {
-								order: Object.keys(res[k].images),
+								order: Object.keys(res[k].images).filter(function(gid){
+									return gid != 'version' }),
 							} }
 
 						// prepare to do a full save if format version updated...
@@ -351,6 +488,10 @@ var FileSystemLoaderActions = actions.Actions({
 							force_full_save = true }
 
 						var part = that.prepareIndexForLoad(res[k], k)
+						// Older cropped exports could still reference excluded photos.
+						// Filter before joining, while each card owns its identifiers.
+						if(paths.length > 1){
+							part.data.tags?.keep(part.data.order) }
 
 						// load the first index...
 						if(index == null){
@@ -374,6 +515,26 @@ var FileSystemLoaderActions = actions.Actions({
 
 						loaded.push(k) }
 
+					if(!index){
+						throw new Error('No usable index in '+ path) }
+					// Collection paths and image IDs are local to each source.
+					// Showing the first card's collection under a shared title
+					// would silently misrepresent the other cards.
+					if(loaded.length > 1 && loaded.some(function(root){
+						return Object.values(res[root].collections || {}).some(Boolean) })){
+						delete index.collections
+						delete index.collection_order
+						var warning = 'Source collections are unavailable in a merged view. '
+							+'Open each source index separately to view its collections.'
+						logger && logger.emit('warning', warning)
+						if(typeof(window) != 'undefined' && window.alert){
+							window.alert(warning)
+						} else {
+							console.warn(warning) } }
+					if(loaded.length == 1 && that.readIndexComments){
+						var notes = await that.readIndexComments(loaded[0], from_date, logger)
+						index.comments = JSON.parse(JSON.stringify(notes))
+						index.comments.raw = { [loaded[0]]: notes } }
 					logger && logger.emit('load index', index)
 
 
@@ -421,15 +582,8 @@ var FileSystemLoaderActions = actions.Actions({
 	//		NOTE: this is useful for finding previews for example by 
 	//			image name, e.g. .getPreviews('*' + ig.image[gid].name)
 	//
-	// NOTE: this will override image .preview and may change .path and
-	// 		.base_path...
-	// NOTE: if multiple sets of previews are located this will use the 
-	// 		last found and set image .base_path and .path accordingly...
-	//
-	// XXX should this accept a list of gids???
-	// XXX revise image .base_path and .path handling: should .base_path 
-	// 		and .path be set relative to .located.path or relative to 
-	// 		given path???
+	// Preview files belong to the index next to the original. A nested
+	// index can use the same GID for a different photograph.
 	getPreviews: ['- File/',
 		function(pattern, path, images){
 			var that = this
@@ -456,19 +610,12 @@ var FileSystemLoaderActions = actions.Actions({
 									pathlib.dirname(l) 
 									: l
 
-								// update .path and .base_path if they change...
-								if(images[gid].base_path != base){
-									// XXX
-									console.warn('getPreviews(..): changing .base_path of image:', gid)
-
-									var rel = pathlib.relative(images[gid].base_path, base)
-
-									images[gid].path = pathlib.join(rel, images[gid].path) 
-									images[gid].base_path = base }
-
+								var owner = images[gid].base_path || that.location.path
+								if(!owner || pathlib.resolve(owner) != pathlib.resolve(base)){
+									return }
 								images[gid].preview = p[gid].preview 
 								// XXX should we check if things have changed???
-								that.markChanged('images', [gid]) } }) }
+								images === that.images && that.markChanged('images', [gid]) } }) }
 					return images }) }],
 	// XXX indicate progress???
 	getAllPreviews: ['File/Update image preview list',
@@ -485,7 +632,7 @@ var FileSystemLoaderActions = actions.Actions({
 	//
 	// XXX revise logging...
 	getImagesInPath: ['- File/',
-		function(path, read_stat, skip_preview_search, logger){
+		async function(path, read_stat, skip_preview_search, logger){
 			if(path == null){
 				return }
 			read_stat = read_stat == null ?
@@ -497,85 +644,45 @@ var FileSystemLoaderActions = actions.Actions({
 
 			logger = logger || this.logger
 
-			var that = this
-			path = util.normalizePath(path)
+			path = util.normalizePath(pathlib.resolve(path))
+			await checkDirectory(path)
 
 			// progress...
 			var found = []
 			var update_interval
 			if(logger){
-				that.showProgress 
-					&& that.showProgress(logger.path)
+				this.showProgress && this.showProgress(logger.path)
 				update_interval = setInterval(function(){
 					found.length > 0
 						&& logger.emit('found', found) 
 						&& (found = []) }, 50) }
 
-			// get the image list...
-			return new Promise(function(resolve, reject){
-				var files = {}
-				glob.globStream(path +'/'+ that.imageFilePattern, {
-						stat: !!read_stat,
-						withFileTypes: true,
-						strict: false,
-					})
-					.on('data', function(e){ 
-						var p = e.fullpath()
-							// normalize win paths...
-							.replace(/\\/g, '/')
-						files[p] = e
-						found.push(p) })
-					.on('error', function(err){
-						update_interval
-							&& clearInterval(update_interval)
-						console.error(err)
-						reject(err) })
-					.on('end', function(){ 
-						update_interval
-							&& clearInterval(update_interval)
-						logger && found.length > 0
-							&& logger.emit('found', found)
-							&& (found = [])
+			var paths = []
+			try {
+				for await(var name of requirejs('fs').promises.glob(this.imageFilePattern, {cwd: path})){
+					var p = pathlib.posix.join(path, name.replace(/\\/g, '/'))
+					paths.push(p)
+					found.push(p) }
+			} finally {
+				clearInterval(update_interval)
+				logger && found.length && logger.emit('found', found) }
 
-						var lst = Object.keys(files)
+			var imgs = images.Images.fromArray(paths, path)
+			if(read_stat){
+				// Bound concurrent stat calls even on large memory cards.
+				var ids = imgs.keys()
+				for(var i = 0; i < ids.length; i += 32){
+					await Promise.all(ids.slice(i, i+32).map(async function(gid){
+						var img = imgs[gid]
+						var stat = await fse.stat(img.base_path ?
+							pathlib.posix.join(img.base_path, img.path)
+							: img.path)
+						for(var key of ['atime', 'mtime', 'ctime', 'birthtime', 'size']){
+							img[key] = stat[key] } })) } }
 
-						// XXX might be a good idea to make image paths relative to path...
-						//lst = lst.map(function(p){ return pathlib.relative(base, p) })
-						// XXX do we need to normalize paths after we get them from glob??
-						//lst = lst.map(function(p){ return util.normalizePath(p) }), path)
-
-						var imgs = images.Images.fromArray(lst, path)
-
-						if(!!read_stat){
-							var p = pathlib.posix
-
-							imgs.forEach(function(gid, img){
-								var stat = files[
-									img.base_path ?
-										p.join(img.base_path, img.path)
-										: img.path]
-
-								img.atime = stat.atime
-								img.mtime = stat.mtime
-								img.ctime = stat.ctime
-								img.birthtime = stat.birthtime
-
-								img.size = stat.size
-
-								// XXX do we need anything else???
-							}) }
-
-						// pass on the result...
-						resolve(imgs) }) })
-			// load previews if they exist...
-			.then(function(imgs){
-				var index_dir = that.config['index-dir']
-				var index_path = path +'/'+ index_dir
-
-				return !skip_preview_search ? 
-					//that.getPreviews('all', path, imgs)
-					that.getPreviews('all', index_path, imgs)
-					: imgs }) }],
+			return skip_preview_search ?
+				imgs
+				: this.getPreviews('all', path +'/'+ this.config['index-dir'], imgs) }],
 
 	// Load images...
 	//
@@ -598,17 +705,22 @@ var FileSystemLoaderActions = actions.Actions({
 			logger = logger && logger.push('Load images')
 
 			var that = this
-			path = util.normalizePath(path)
+			path = util.normalizePath(pathlib.resolve(path))
 
 			// get the image list...
 			return this.getImagesInPath(
 					path, 
 					that.config['image-file-read-stat'],
-					that.config['image-file-skip-previews'],
+					true,
 					logger)
 				// load the data...
-				.then(function(imgs){
-					logger && logger.emit('loaded', imgs.keys()) 
+				.then(async function(imgs){
+					// Only Load index can establish ownership of an old cache.
+					if(await fse.pathExists(pathlib.join(path, that.config['index-dir']))){
+						var fresh = freshImages(imgs)
+						imgs.forEach((gid, img) => fresh.add(img))
+						imgs = fresh.images }
+					logger && logger.emit('loaded', imgs.keys())
 					return that.loadOrRecover({
 							images: imgs,
 							data: data.Data.fromArray(imgs.keys()),
@@ -654,38 +766,44 @@ var FileSystemLoaderActions = actions.Actions({
 			logger = logger || this.logger
 			logger = logger && logger.push('Load images to ribbon')
 
-			return this.getImagesInPath(
-					path, 
-					that.config['image-file-read-stat'],
-					that.config['image-file-skip-previews'],
-					logger)
-				// load the data...
+			var checkScan = scanGuard(this)
+			return this.getImagesInPath(path, that.config['image-file-read-stat'], true, logger)
 				.then(function(imgs){
-					logger && logger.emit('loaded', imgs.keys()) 
+					checkScan()
+					if(!imgs.length){ return }
+					// Both the active archive and the scanned directory can
+					// have cached IDs for the very same relative filenames.
+					var fresh = freshImages(that.images)
+					imgs.forEach((gid, img) => fresh.add(img))
+					var gids = fresh.images.keys()
+					// The collection and its parent have independent positions.
+					// Add only the new frames to each, keeping hidden edits intact.
+					var all = that.collection && that.collections?.$ALL
+					var views = new Set([that.data, ...(that.crop_stack || []),
+						all?.data, ...(all?.crop_stack || [])])
+					for(var d of views){
+						if(!d){ continue }
+						var r = d.getRibbon()
+						var pos = d.order.indexOf(d.current) + 1
+						d.order = d.order.slice(0, pos).concat(gids, d.order.slice(pos))
+						var n = d.newRibbon(r, direction)
+						d.ribbons[n] = gids.slice()
+						d.updateImagePositions() }
+					that.images.join(fresh.images)
 
+					// Detach Save without losing the collection name, lazy
+					// collection reader or any input directory's protection.
+					var loc = that.location
+					var roots = loc.ribbonSources || loc.loaded || [loc.path]
 					that.clearLoaction()
-
-					var d = that.data
-					var nd = data.Data.fromArray(imgs.keys())
-
-					var r = d.getRibbon()
-
-					// splice the order...
-					d.order.splice.apply(d.order, 
-						[d.order.indexOf(d.current)+1, 0]
-							.concat(nd.order))
-
-					// new ribbon and data...
-					var n = d.newRibbon(r, direction)
-					d.ribbons[n] = nd.ribbons[nd.ribbon_order[0]]
-
-					// sort elements within the new ribbon...
-					d.updateImagePositions()
-
-					// join images...
-					that.images.join(imgs)
-
-					that.reload(true) }) }],
+					that.location.addedRibbon = true
+					that.location.ribbonSources = [...new Set([...roots, path].filter(Boolean))]
+					that.location.collectionSource = loc.collectionSource || {
+						path: loc.path, loaded: loc.loaded, from: loc.from }
+					if(loc.collection != null){ that.location.collection = loc.collection }
+					that.markChanged('all')
+					that.reload && that.reload(true)
+					logger && logger.emit('loaded', gids) }) }],
 
 	// XXX revise logger...
 	// XXX revise alignment...
@@ -707,7 +825,8 @@ var FileSystemLoaderActions = actions.Actions({
 		`,
 		{ locationSync: true,
 			mode: function(){ 
-				return ['loadIndex', 'loadImages'].includes(this.location.load) 
+				return !this.cropped && !this.collection
+					&& ['loadIndex', 'loadImages'].includes(this.location.load)
 					|| 'disabled' }, },
 		function(path, logger){
 			var that = this
@@ -720,21 +839,28 @@ var FileSystemLoaderActions = actions.Actions({
 			logger = logger && logger.push('Load new images')
 			path = util.normalizePath(path)
 
+			var checkScan = scanGuard(this)
+			if(this.cropped || this.collection){
+				return Promise.reject(new Error('Synchronize from the full archive, outside a crop or collection')) }
 			// cache the loaded images...
-			var loaded = new Set(this.images
-				.map(function(gid, img){ 
-					return img.path }))
-			//var base_pattern = RegExp('^'+path)
+			var loaded = new Map()
+			this.images.forEach(function(gid, img){
+				if(img.path){ loaded.set(pathlib.normalize(img.path), img) } })
 
 			return this.getImagesInPath(
 					path, 
-					that.config['image-file-read-stat'],
-					that.config['image-file-skip-previews'],
+					true, // compare existing originals even if fresh imports omit stats
+					true, // provisional scan IDs may belong to a deleted photo
 					logger)
 				// load the data...
-				.then(function(imgs){
+				.then(async function(imgs){
+					checkScan()
+					var aliases = await scanAliases(loaded, imgs, path)
+					checkScan()
+					var renamed = []
 					var added = []
 					var skipped = []
+					var fresh = freshImages(that.images)
 					var progress = function(){
 						skipped.length > 0
 							&& logger.emit('skipped', skipped)
@@ -750,18 +876,21 @@ var FileSystemLoaderActions = actions.Actions({
 						Date.now() - t > 200
 							&& (t = Date.now())
 							&& progress()
-						// NOTE: we do not need to normalize anything as
-						// 		both the current path and loaded paths 
-						// 		came from the same code...
-						// XXX is this good enough???
-						// 		...might be a good idea to compare absolute
-						// 		paths...
-						if(loaded.has(img.path) 
-								|| loaded.has(pathlib.normalize(img.path))){
-							delete imgs[gid] 
+						var name = pathlib.normalize(img.path)
+						var existing = loaded.get(name) || aliases.get(name)
+						if(existing){
+							checkOriginal(existing, img)
+							if(aliases.has(name)){ renamed.push([existing, img]) }
 							skipped.push(gid)
 						} else {
-							added.push(gid) } })
+							added.push(fresh.add(img)) } })
+					imgs = fresh.images
+					// Publish spelling changes only after every original passed.
+					checkScan()
+					if(renamed.length){
+						for(var [old, current] of renamed){
+							for(var key of ['path', 'name', 'ext']){ old[key] = current[key] } }
+						that.markChanged('images', renamed.map(([img]) => img.id)) }
 
 					// finalize progress...
 					if(logger){
@@ -780,11 +909,16 @@ var FileSystemLoaderActions = actions.Actions({
 					logger && logger.emit('queued', imgs)
 
 					var gids = imgs.keys()
+					checkScan()
 					var new_data = that.data.constructor.fromArray(gids)
+					// The old data is the second operand because new frames go
+					// first. Keep its saved sequences and ignore stale tag IDs.
+					for(var key of ['sort_method', 'sort_order', 'sort_cache']){
+						if(that.data[key] != null){
+							new_data[key] = structuredClone(that.data[key]) } }
+					that.data.tags?.keep(that.images.keys())
 
 					// prepend to index...
-					// NOTE: we are ignoring conflicts here as we are 
-					// 		generating the index ouselves...
 					var index = that.merge(
 							{ data: new_data, images: imgs }, 
 							that)
@@ -793,8 +927,9 @@ var FileSystemLoaderActions = actions.Actions({
 					that.images = index.images
 					that.data = index.data
 					that.data.current = cur
+					that.markChanged('data').markChanged('images', gids)
 
-					that.reload()
+					that.reload && that.reload()
 
 					// XXX report that we are done...
 					logger && logger.emit('loaded', imgs)
@@ -845,10 +980,9 @@ var FileSystemLoaderActions = actions.Actions({
 						.map(function(action){
 							return context[action]() }))
 				.then(function(res){
-					res.flat().length > 0
-						&& context.saveIndex() 
-					// XXX BUG?: this is not returned by the action for some reason...
-					return res }) }],
+					return !options.readOnly && res.flat().length > 0 ?
+						context.saveIndex().then(function(){ return res })
+						: res }) }],
 
 	// XXX might be a good idea to also search for previews here...
 	// XXX is this different from .removeMissingImages(..)???
@@ -867,32 +1001,23 @@ var FileSystemLoaderActions = actions.Actions({
 			and check individually...
 		`,
 		{checkIndex: true},
-		core.sessionQueueHandler('checkIndex',
-			function(queue, ...args){
-				// XXX ignore merged index...
-				//if((this.location.loaded || []).length > 1){
-				//	throw new Error('.checkIndex(): combined indexes not supported.') }
-				return [this.images.keys(), ...args] },
-			function(gid, ...args){
-				var image = this.images[gid]
-				var updated = false
-				// image .previews...
-				var previews = image.preview || {}
-				Object.entries(previews)
-					.forEach(function(p){
-						!fse.existsSync(image.base_path +'/'+ p[1])
-							&& (updated = true)
-							&& (delete previews[p[0]]) })
-				// cleanup...
-				Object.keys(previews).length == 0
-					&& (delete image.preview)
-				// image .path...
-				!fse.existsSync(image.base_path +'/'+ image.path)
-					&& (updated = true)
-					&& (delete image.path)
-				return updated ? 
-					gid 
-					: [] })],
+		async function(){
+			if((this.location.loaded || []).length > 1){
+				throw new Error('Check each source index separately') }
+			var checkScan = scanGuard(this)
+			var changes = await findMissing(this, true)
+			checkScan()
+			for(var change of changes){
+				var image = this.images[change.gid]
+				for(var size of change.previews){
+					delete image.preview[size] }
+				if(image.preview && !Object.keys(image.preview).length){
+					delete image.preview }
+				if(change.original){
+					delete image.path } }
+			var gids = changes.map(function(change){ return change.gid })
+			if(gids.length){ this.markChanged('images', gids) }
+			return gids }],
 
 
 	// XXX should this take a path argument???
@@ -911,58 +1036,49 @@ var FileSystemLoaderActions = actions.Actions({
 		`,
 		{ locationSync: true,
 			mode: 'loadNewImages', },
-		function(logger){
-			var that = this
+		async function(logger){
 			logger = logger || this.logger
-			rem_logger = logger && logger.push('Remove missing')
-			logger = logger && logger.push('Check missing')
-
-			logger 
-				&& logger.emit('queued', this.images.keys())
-
-			var chunk_size = '100C'
-			var removed = []
-
-			return this.images
-				.map(function(gid, image){ 
-					return [gid, image] })
-				.mapChunks(chunk_size, [
-					function([gid, image]){
-						var updated = false
-
-						image.path 
-							&& !fse.existsSync(image.base_path +'/'+ image.path)
-							&& (updated = true)
-							&& logger 
-								&& removed.push(gid)
-
-						return updated ? gid : [] },
-					// do the logging per chunk...
-					function(chunk, res){
-						logger 
-							&& logger.emit('done', chunk.map(function([gid]){ return gid })) 
-							&& rem_logger.emit('queued', removed)
-							&& (removed = []) }])
-				.then(function(res){
-					res = res.flat()
-					return res.length > 0 ?
-						res
-							.mapChunks(chunk_size, [
-								// clear images...
-								function(gid){
-									delete that.images[gid] }, 
-								// log...
-								function(chunk){
-									logger && rem_logger.emit('done', chunk) }])
-							// clear data...
-							.then(function(){
-								that.data.clear(res) 
-								return res })
-						: res })
-				// clear out progress...
-				.then(function(res){
-					logger && rem_logger.emit('done')
-					return res }) }],
+			logger = logger && logger.push('Remove missing')
+			var checkScan = scanGuard(this)
+			if(this.cropped || this.collection){
+				throw new Error('Synchronize from the full archive, outside a crop or collection') }
+			var changes = await findMissing(this, false)
+			checkScan()
+			var gids = changes.map(function(change){ return change.gid })
+			if(gids.length){
+				// Read lazy collections before deleting anything. If one fails
+				// to load, leave the original selection intact.
+				var collections = Object.entries(this.collections || {})
+					.filter(([, state]) => state && (state.data || state.path))
+				for(var [title, state] of collections){
+					if(!state.data){
+						await this.collectionPathLoader(title, state)
+						checkScan() } }
+				for(var [title, state] of collections){
+					if(this.collections?.[title] !== state || !state.data){
+						throw new Error('Collection changed during synchronization. Please retry.') } }
+				logger && logger.emit('queued', gids)
+				var removed = new Set(gids)
+				for(var [title, state] of collections){
+					var changed = false
+					for(var view of [state.data, ...(state.crop_stack || [])]){
+						if(view.order.some(id => removed.has(id))){
+							removeFromView(view, gids, removed)
+							changed = true } }
+					if(changed){
+						for(var key of Object.keys(state.local_tags || {})){
+							state.local_tags[key] = [...state.local_tags[key]].filter(id => !removed.has(id)) }
+						this.markChanged('collections')
+						this.markChanged('collection: '+ JSON.stringify(state.gid || title)) } }
+				for(var gid of gids){
+					delete this.images[gid] }
+				var orders = removeFromView(this.data, gids, removed)
+				for(var key of orders){ this.markChanged(key) }
+				this.markChanged('tags').markChanged('marked').markChanged('bookmarked')
+				this.markChanged('data').markChanged('images')
+				this.reload && this.reload(true)
+				logger && logger.emit('done', gids) }
+			return gids }],
 
 
 	// XXX EXPERIMENTAL...
@@ -980,10 +1096,20 @@ var FileSystemLoaderActions = actions.Actions({
 		`,
 		{ locationSync: true,
 			mode: 'loadNewImages', },
-		function(logger){
-			return Promise.all([
-				this.loadNewImages(),
-				this.removeMissingImages(), ]) }],
+		async function(logger){
+			if((this.location.loaded || []).length > 1){
+				throw new Error('Synchronize each source index separately') }
+			var location = this.location
+			var checkScan = scanGuard(this)
+			if(location.load == 'loadIndex'){
+				await checkDirectory(pathlib.join(location.path, this.config['index-dir'])) }
+			checkScan()
+			var added = await this.loadNewImages()
+			// Adding new photos can replace the data and image objects.
+			if(this.location !== location){
+				throw new Error('Archive changed during synchronization. Please retry.') }
+			var removed = await this.removeMissingImages()
+			return [added, removed] }],
 })
 
 
@@ -1029,7 +1155,9 @@ module.FileSystemLoader = core.ImageGridFeatures.Feature({
 							that.data.version_updated ?
 								that.markChanged('all') 
 								: that.markChanged('none') },
-						function(){}) } }],
+						function(err){
+							if(typeof(window) != 'undefined' && window.alert){
+								window.alert('Could not open index.\n' + (err.message || err)) } }) } }],
 		// mark everything changed when loading images...
 		['loadImages',
 			function(res){
@@ -1038,37 +1166,7 @@ module.FileSystemLoader = core.ImageGridFeatures.Feature({
 					function(){ 
 						that.markChanged('all') },
 					function(){}) }],
-		// add new images to changes...
-		['loadNewImages',
-			function(res){
-				var that = this
-				res.then(
-					function(imgs){
-						imgs 
-							&& imgs.length > 0 
-							&& that
-								.markChanged('data')
-								.markChanged('images', imgs.keys()) },
-					function(){}) }],
-		['checkIndexPaths',
-			function(res){
-				var that = this
-				res.then(
-					function(gids){
-						gids.length > 0
-							&& that.markChanged('images', gids) },
-					function(){}) }],
-		['removeMissingImages',
-			function(res){
-				var that = this
-				res.then(
-					function(gids){
-						gids.length > 0
-							&& that
-								.markChanged('data')
-								.markChanged('images') 
-								.reload(true) },
-					function(){}) }],
+
 	],
 })
 
@@ -1308,11 +1406,8 @@ var FileSystemSaveHistoryActions = actions.Actions({
 	// 	}
 
 
-	// NOTE: if comments are not loaded yet this will break...
 	getSaveComment: ['- File/',
 		function(save){
-			this.comments == null 
-				&& console.error('Comments do not appear to be loaded yet...')
 			return ((this.comments || {}).save 
 					&& this.comments.save[save || 'current']) 
 				|| '' }],
@@ -1338,12 +1433,9 @@ var FileSystemSaveHistoryActions = actions.Actions({
 	// NOTE: "save" is the save format as returned by file.groupByDate(..),
 	// 		or .loadSaveHistoryList(..)
 	// 		...normally it is Date.timeStamp() compatible string.
-	// NOTE: if comments are not loaded yet this will break...
 	setSaveComment: ['- File/Comment a save',
 		function(save, comment){
-			this.comments == null 
-				&& console.error('Comments do not appear to be loaded yet...')
-
+			this.comments = this.comments || {raw:{}}
 			var comments = this.comments.save = this.comments.save || {}
 
 			// no explicit save given -- stage a comment for next save...
@@ -1368,14 +1460,14 @@ var FileSystemSaveHistoryActions = actions.Actions({
 	loadSaveHistoryList: ['- File/',
 		function(path){
 			var index_dir = this.config['index-dir']
-			path = path || this.location.loaded
+			path = path || this.location.loaded || this.location.path
 			path = path instanceof Array ? path : [path]
 
 			var res = {}
 			return Promise
-				.all(this.location.loaded
+				.all(path
 					.map(function(path){
-						return file.loadSaveHistoryList(path +'/'+ index_dir)
+						return file.loadSaveHistoryList(path +'/'+ index_dir, index_dir)
 							.then(function(data){
 								res[path] = data }) }))
 				.then(function(){
@@ -1428,18 +1520,15 @@ module.FileSystemSaveHistory = core.ImageGridFeatures.Feature({
 				var that = this
 				var comments = this.comments && this.comments.save
 
-				if(comments && comments.current){
-					res
-						.then(function(res){
-							comments[that.location.from] = comments.current
-							delete comments.current
-
-							return res
-						})
-				}
-
-				// drop unsaved changes...
-				delete this.unsaved_index
+				var current = comments && comments.current
+				res.then(function(index){
+					if(index.stale || index.copy){
+						return }
+					if(current && comments.current == current){
+						comments[index.date] = current
+						delete comments.current }
+					delete that.unsaved_index
+				}, function(){})
 			}],
 
 		// merge save comments...
@@ -1451,7 +1540,7 @@ module.FileSystemSaveHistory = core.ImageGridFeatures.Feature({
 					// NOTE: if we loaded just one index the comments 
 					// 		are already loaded and we do not need to do
 					// 		anything...
-					if(that.location.loaded.length > 1){
+					if(that.location.loaded && that.location.loaded.length > 1){
 						var comments = that.comments
 						var raw = comments.raw
 
@@ -1463,7 +1552,7 @@ module.FileSystemSaveHistory = core.ImageGridFeatures.Feature({
 							})
 						})
 					}
-				})
+				}, function(){})
 			}],
 	]
 })
@@ -1472,6 +1561,17 @@ module.FileSystemSaveHistory = core.ImageGridFeatures.Feature({
 
 //---------------------------------------------------------------------
 // Save History UI...
+
+// Keep the wall clock recorded in the filename. Setting the month on
+// today's date can roll short months into the next month on the 29th–31st.
+var formatSaveDate =
+module.formatSaveDate =
+function(date){
+	return String(date).replace(
+		/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d{3})?$/,
+		function(_, year, month, day, hour, minute, second, ms){
+			return year +'-'+ month +'-'+ day +' '+ hour +':'+ minute +':'+ second
+				+ (ms ? '.'+ ms : '') }) }
 
 // XXX add comment editing...
 // XXX should this also list journal stuff or have the ability for extending???
@@ -1546,8 +1646,9 @@ var FileSystemSaveHistoryUIActions = actions.Actions({
 
 				that.loadSaveHistoryList()
 					.catch(function(err){
-						// XXX
 						console.error(err)
+						make('Could not read save history', {disabled: true})
+						return {}
 					})
 					.then(function(data){
 						var list = []
@@ -1577,21 +1678,19 @@ var FileSystemSaveHistoryUIActions = actions.Actions({
 						// if nothing changed...
 						} else if(that.changes === false){
 							var first = list.shift()
-							first && make(_makeTitle(Date.fromTimeStamp(first).toShortDate(), first))	
+							first && make(_makeTitle(formatSaveDate(first), first))
 								.on('open', function(){
 									that.loadIndex(that.location.path, first) }) }
 
 						list
 							.forEach(function(d){
-								var txt = Date.fromTimeStamp(d).toShortDate()
-
-								make(_makeTitle(Date.fromTimeStamp(d).toShortDate(), d))	
+								make(_makeTitle(formatSaveDate(d), d))
 									.attr('timestamp', d)
 									.on('open', function(){
 										// auto save...
 										if(that.changes !== false
 												&& !that.location.historic){
-											that.unsaved_index = that.json()
+											that.unsaved_index = that.json('full')
 										}
 
 										that.loadIndex(that.location.path, d)
@@ -1606,7 +1705,9 @@ var FileSystemSaveHistoryUIActions = actions.Actions({
 												// NOTE: the original 'current'
 												// 		comment is saved to
 												// 		.unsaved_index
-												delete that.comments.save.current }) })
+												if(that.comments && that.comments.save){
+													delete that.comments.save.current }
+											}, function(){}) })
 									// mark the current loaded position...
 									.addClass(d == from ? 'selected highlighted' : '') })
 
@@ -1641,13 +1742,6 @@ module.FileSystemSaveHistoryUI = core.ImageGridFeatures.Feature({
 	],
 
 	actions: FileSystemSaveHistoryUIActions,
-
-	handlers: [
-		['saveIndex',
-			function(res){
-				delete this.unsaved_index
-			}],
-	]
 })
 
 
@@ -1656,18 +1750,15 @@ module.FileSystemSaveHistoryUI = core.ImageGridFeatures.Feature({
 // URL History...
 
 var pushToHistory = function(action, to_top, checker){
-	return [action, 
-		function(_, path){ 
+	return [action,
+		function(res, path){
+			var that = this
 			path = util.normalizePath(path)
-			if(path){
-				this.pushURLToHistory(
-					path, 
-					action, 
-					checker || 'checkPath') 
-			}
-			if(to_top){
-				this.setTopURLHistory(path)
-			}
+			if(path && that.pushURLToHistory){
+				res.then(function(){
+					that.pushURLToHistory(path, action, checker || 'checkPath')
+					to_top && that.setTopURLHistory(path)
+				}, function(){}) }
 		}] }
 
 var FileSystemURLHistory = 
@@ -1727,8 +1818,146 @@ module.FileSystemLoaderURLHistoryUI = core.ImageGridFeatures.Feature({
 var EXPORT_PREVIEW_NAME = '%(fav)l%n%(-%c)c'
 
 
+// Resolve aliases even when the last components have not been created yet.
+// Only a missing component can be ignored. Other errors must stop the export.
+async function physicalPath(path){
+	try {
+		return await requirejs('fs').promises.realpath(path)
+	} catch(err){
+		var parent = pathlib.dirname(path)
+		if(err.code != 'ENOENT' || path == parent){
+			throw err }
+		return pathlib.join(await physicalPath(parent), pathlib.basename(path)) } }
+
+// A volume can accept different spellings of the same directory.
+// Native realpath resolves existing components, including case on macOS.
+// Also compare directory identities when both sides already exist.
+async function containsDirectory(parent, child){
+	if(isInside(parent, child)){ return true }
+	var stat = async function(path){
+		try { return await fse.stat(path, {bigint: true}) }
+		catch(err){ if(err.code != 'ENOENT'){ throw err } } }
+	var root = await stat(parent)
+	if(!root || !root.ino){ return false }
+	for(;;){
+		var entry = await stat(child)
+		if(entry && entry.dev == root.dev && entry.ino == root.ino){ return true }
+		var next = pathlib.dirname(child)
+		if(next == child){ return false }
+		child = next } }
+
+// A failed copy must not replace the previous export or publish an index
+// pointing to missing files. Only merge mode writes to an existing directory.
+async function exportTo(context, path, clean, logger, write){
+	var source = context.location.path
+	if(!source && (!path || !pathlib.isAbsolute(path))){
+		throw new Error('Choose an absolute export folder for dropped photographs.') }
+	var revision = context.__index_revision
+	// Export can yield while resolving paths or writing any one photo.
+	// Never resume against a different archive with matching IDs.
+	var images = context.images
+	var data = context.data
+	var checkSession = function(){
+		if(context.images !== images || context.data !== data || context.location.path !== source
+				|| context.__index_revision !== revision){
+			throw new Error('The active archive changed during export. Please retry.') } }
+	var target = pathlib.resolve(source || '.', path)
+	var roots = context.location.ribbonSources || context.location.loaded || [source]
+	var realTarget = await physicalPath(target)
+	if(clean && (isInside(target, process.cwd())
+			|| await containsDirectory(realTarget, await physicalPath(process.cwd())))){
+		throw new Error('Cannot replace the working directory or its parent: '+ target) }
+	var conflict = function(){
+		throw new Error('Export would replace an image source: '+ target) }
+	for(var root of roots){
+		if(!root){ continue }
+		var index = pathlib.resolve(root, context.config['index-dir'] || '.ImageGrid')
+		if(isInside(index, target) || isInside(target, pathlib.resolve(root))
+				|| await containsDirectory(await physicalPath(index), realTarget)
+				|| await containsDirectory(realTarget, await physicalPath(pathlib.resolve(root)))){
+			conflict() } }
+	var exists = await fse.pathExists(target)
+	if(exists && clean){
+		// Check both names. Moving a link or its destination can break a
+		// source, even if the image is outside the current crop.
+		var check = async function(img){
+			if(!img){ return }
+			for(var name of [img.path, ...Object.values(img.preview || {})]){
+				if(!name || name.startsWith('data:')){ continue }
+				var path = pathlib.resolve(img.base_path || source || '.', name)
+				if(isInside(target, path) || isInside(realTarget, await physicalPath(path))){
+					conflict() } } }
+		var records = Object.values(images || {})
+		for(var i = 0; i < records.length; i += 64){
+			await Promise.all(records.slice(i, i + 64).map(check)) } }
+	if(exists && !(await fse.lstat(target)).isDirectory()){
+		throw new Error('Not an export directory: '+ target) }
+	if(exists && clean && typeof(window) != 'undefined' && window.confirm
+			&& (await fse.readdir(target)).length
+			&& !window.confirm('Move the entire folder to a hidden backup and replace it with this export?\n'+ target)){
+		throw new Error('Export cancelled.') }
+	if(exists && !clean){
+		checkSession()
+		return write(target, checkSession) }
+
+	await ensureDir(pathlib.dirname(target))
+	var staging = await fse.mkdtemp(target +'.export-')
+	try {
+		checkSession()
+		var result = await write(staging, checkSession)
+		checkSession()
+		var backup = exists && context.backupDir(target, logger)
+		try {
+			await fse.move(staging, target)
+		} catch(err){
+			if(backup && !fse.existsSync(target)){
+				await fse.move(backup, target) }
+			throw err }
+		return result
+	} finally {
+		await fse.remove(staging) } }
+
+function isInside(dir, path){
+	var rel = pathlib.relative(dir, path)
+	return !pathlib.isAbsolute(rel) && rel != '..' && !rel.startsWith('..'+ pathlib.sep) }
+
+function exportPath(dir, relative){
+	var path = pathlib.resolve(dir, relative)
+	if(!isInside(dir, path) || path == dir){
+		throw new Error('Invalid export path: '+ relative) }
+	// In merge mode nested folders can predate this export. Never follow
+	// a pre-existing link to write outside the chosen destination.
+	var current = dir
+	for(var part of pathlib.relative(dir, path).split(pathlib.sep)){
+		current = pathlib.join(current, part)
+		var entry = fse.lstatSync(current, {throwIfNoEntry:false})
+		if(!entry){ break }
+		if(entry.isSymbolicLink()){
+			throw new Error('Cannot export through a linked directory or file: '+ current) } }
+	return path }
+
+async function copyExport(from, to, logger){
+	logger && logger.emit('queued', to)
+	await copy(from, to, {overwrite: false, errorOnExist: true, dereference: true})
+	logger && logger.emit('done', to) }
+
+
 // XXX rename: 'clean-target' -> 'merge-to-target'
+// Do not let a second Save invalidate an initial publication still in progress.
+var initialSaves = new WeakMap()
+
+// Automatic EXIF reads are reproducible cache entries, not user edits.
+// Include them on the next Save without invalidating a write in progress.
+var cachedImages = new WeakMap()
+
 var FileSystemWriterActions = actions.Actions({
+	queueCachedImage: ['- File/',
+		function(gid){
+			var pending = cachedImages.get(this.images)
+			if(!pending){
+				cachedImages.set(this.images, pending = new Map()) }
+			pending.set(gid, new WeakRef(this.images[gid])) }],
+
 	config: {
 
 		// main settings...
@@ -1939,9 +2168,6 @@ var FileSystemWriterActions = actions.Actions({
 			var conflicts = data.conflicts
 
 			return pattern
-				// file name...
-				.replace(/%n/, name.replace(ext, ''))
-
 				// gid...
 				.replace(/%gid/, gid)
 				// XXX get the correct short gid length...
@@ -2002,6 +2228,8 @@ var FileSystemWriterActions = actions.Actions({
 						return (offset == 0 ? '' : '/') 
 							+(new Array(r_len - r*1 - 1)).fill(level).join('/')
 							+(match.length + offset == str.length ? '' : '/') })
+				// Insert the literal filename last so %i, $& etc. remain part of it.
+				.replace(/%n/, function(){ return pathlib.basename(name, ext) })
 
 				+ to_ext }],
 	formatImageNameIter: ['- File/Format image filename (iter)',
@@ -2030,7 +2258,7 @@ var FileSystemWriterActions = actions.Actions({
 			logger = logger && logger.push('Backup')
 
 			do {
-				var d = Date.timeStamp()
+				var d = file.saveTimestamp()
 				var backup_dir = `${pathlib.dirname(path)}/.${pathlib.basename(path)}.${d}`
 			} while(fse.existsSync(backup_dir))
 
@@ -2038,11 +2266,8 @@ var FileSystemWriterActions = actions.Actions({
 
 			fse.moveSync(path, backup_dir)
 
-			typeof(process) != 'undefined' 
-				&& (process.platform == 'win32' 
-					|| process.platform == 'win64')
-				&& child_process
-					.spawn('attrib', ['+h', backup_dir]) }],
+			file.hideDirectory(backup_dir)
+			return backup_dir }],
 
 	// Save index...
 	//
@@ -2051,10 +2276,11 @@ var FileSystemWriterActions = actions.Actions({
 	//
 	// NOTE: with no arguments this will save index to .location.path
 	//
-	// XXX BUG: after .loadImages(..) and without arguments this produces
-	// 		a result that is not loaded....
+	// An explicit alternate path writes a new index snapshot only.
+	// Keep the source session and its pending changes intact.
 	saveIndex: ['- File/',
-		function(path, logger){
+		async function(path, logger){
+			var local = !path || path == this.location.path
 			var that = this
 			// XXX get a logger...
 			logger = logger || this.logger
@@ -2067,13 +2293,15 @@ var FileSystemWriterActions = actions.Actions({
 			path = util.normalizePath(path)
 
 			// merged index... (XXX)
-			if(path instanceof Array){
-				console.error('saving to merged indexes not yet supported...')
-				return }
+			if(path instanceof Array || (this.location.loaded || []).length > 1){
+				return Promise.reject(new Error(
+					'Cannot save to several source indexes. Use Export index to create a separate copy.')) }
 
 			// no path given -> local save...
 			if(path == null && this.location.load != 'loadIndex'){
 				path = this.location.path }
+			if(!path){
+				return Promise.reject(new Error('No index path selected.')) }
 
 			// resolve relative paths...
 			if(/^(\.\.?[\\\/]|[^\\\/])/.test(path) 
@@ -2088,30 +2316,91 @@ var FileSystemWriterActions = actions.Actions({
 			// NOTE: this will prevent us from overwriting the location
 			// 		after we have loaded something else...
 			var location = this.location
-			var index = this.prepareIndexForWrite()
+			while(initialSaves.has(location)){
+				await initialSaves.get(location)
+				if(this.location !== location){
+					throw new Error('Archive changed while waiting to save') } }
+
+			// A recovery copy has no earlier collection files to inherit,
+			// even when the source was opened at its latest revision.
+			// Restoring history must pin unopened selections to that date.
+			if(!local || (location.from && (location.historic || this.changes === true))){
+				var pending = Object.entries(this.collections || {})
+					.filter(function([, state]){ return state?.path && !state.data })
+				if(pending.length){
+					await Promise.all(pending.map(([title, state]) =>
+						this.collectionPathLoader(title, state)))
+					if(this.location !== location){
+						throw new Error('Archive changed while restoring collections') } } }
+			var pendingCache = cachedImages.get(this.images)
+			var cached = pendingCache && new Map(pendingCache)
+			var index = this.prepareIndexForWrite(null, !local || location.historic ? true : undefined)
+			if(cached && !index.index.images){
+				for(var [gid, ref] of cached){
+					if(index.raw.images?.[gid] && ref.deref() === this.images[gid]){
+						;(index.index['images-diff'] ??= {})[gid] = index.raw.images[gid] } } }
+			// Each section has its own history. Explicitly reset sections
+			// absent at the selected date, including local collection orders.
+			if(location.historic){
+				index.index.collections ??= {}
+				for(var key of Object.keys(index.index)){
+					if(key == 'data' || /^collections\/[^/]+\/data$/.test(key)){
+						var prefix = key.slice(0, -4)
+						index.index[prefix +'sort_order'] ??= {}
+						index.index[prefix +'sort_cache'] ??= {} } } }
+			var revision = this.__index_revision
+			var token = local && (this.__save_token = {})
 
 			var full_path = path +'/'+ this.config['index-dir']
 
 
-			return file.writeIndex(
-					index.index, 
+			var saving = file.writeIndex(
+					index.index,
 					// XXX should we check if index dir is present in path???
 					//path, 
 					full_path,
 					index.date,
-					this.config['index-filename-template'], 
-					logger)
-				// set hidden file attribute on Windows...
+					this.config['index-filename-template'],
+					logger, {
+						createOnly: !local || location.load == 'loadImages',
+						isCurrent: function(){ return that.__save_token === token },
+					})
 				.then(function(){
-					;(process.platform == 'win32' 
-							|| process.platform == 'win64')
-						&& child_process
-							.spawn('attrib', ['+h', full_path]) })
-				.then(function(){
-					location.load = 'loadIndex'
-					location.from = index.date
-					//return location
-					return index }) }],
+					file.hideDirectory(full_path)
+					// An older completion must not mark later edits as saved,
+					// or move a different session back to this save date.
+					if(!local){
+						index.copy = true
+					} else if(that.location !== location || that.__save_token !== token){
+						index.stale = true
+					} else {
+						// A first save still establishes the index when a later
+						// edit is dirty. The next save can safely append to it.
+						if(that.__index_revision !== revision){
+							index.stale = true }
+						location.load = 'loadIndex'
+						location.from = index.date
+						// Keep cache results that arrived after this snapshot.
+						if(cached && path == location.path){
+							for(var [gid, ref] of cached){
+								if(pendingCache.get(gid) === ref){ pendingCache.delete(gid) } } }
+						delete location.historic
+						location.loaded = location.loaded || [path] }
+					index.path = path
+					index.load = 'loadIndex'
+					// Clear only this snapshot, in the same turn as the
+					// revision check. A saved listener can start a new edit.
+					if(local && !index.stale){
+						that.markChanged('none')
+						that.saved && that.saved() }
+					return index })
+			if(!local || location.load != 'loadImages'){
+				return saving }
+			initialSaves.set(location, saving)
+			try {
+				return await saving
+			} finally {
+				initialSaves.delete(location) } }],
 
 	// XXX add name conflict resolution strategies (pattern)...
 	// 		...use the same strategy as for .exportImages(..)
@@ -2131,292 +2420,161 @@ var FileSystemWriterActions = actions.Actions({
 	// Export current state as a full loadable index
 	//
 	//
-	// NOTE: if max_size is given the base image in the target path will
-	// 		be replaced with the largest preview under max_size.
-	//
-	// XXX resolve env variables in path...
-	// XXX what should happen if no path is given???
-	// XXX handle .image.path and other stack files...
-	// XXX local collections???
-	//
-	// XXX ASAP test settings['export-mode'] = 'copy best match'
-	// XXX BUG: max_size is measured by preview size and ignores main 
-	// 		image size...
-	// 		...this results in exported images being previews ONLY IF 
-	// 		they have previews larger than max_size...
-	// XXX when no previews present this should create at least one file
-	// 		of max_size...
-	// XXX might also be good to save/load the export options to .ImageGrid-export.json
-	// XXX log gid count instead of file count...
+	// In copy mode the largest preview within the limit becomes the
+	// primary file. With include_orig=false only previews are eligible.
 	exportIndex: ['- File/Export/Export index',
 		core.doc`
 
-			.exportIndex(path)
+			.exportIndex(path, max_size, include_orig, clean_target_dir)
 			.exportIndex(settings)
 
-		settings format:
-			{
-			}
+			settings: path, preview-size-limit, include-original,
+			          export-mode, clean-target
 
 		`,
-		function(path, max_size, include_orig, clean_target_dir, logger){
+		async function(path, max_size, include_orig, clean_target_dir, logger){
 			var that = this
-			var settings
 			logger = logger || this.logger
 			logger = logger && logger.push('Export index')
-
-			if(path && typeof(path) != typeof('str')){
-				settings = path
-				path = settings.path }
-			settings = settings 
-				|| this.config['export-settings'] 
-				|| {}
-			// XXX resolve env variables in path...
-			// 		...also add ImageGrid specifics: $IG_INDEX, ...
-			// XXX
-			path = path || './exported'
-			path = util.normalizePath(path)
-
-			max_size = parseInt(max_size 
-					|| settings['preview-size-limit']) 
-				|| null
-			// XXX make this dependant on max_size....
-			include_orig = include_orig || true
-			var resize = max_size 
-				&& this.makeResizedImage
+			var settings = path && typeof(path) == 'object' ?
+				path : this.config['export-settings'] || {}
+			path = typeof(path) == 'string' ? path : settings.path
+			max_size = parseInt(max_size || settings['preview-size-limit']) || null
+			include_orig = include_orig ?? settings['include-original'] ?? true
+			clean_target_dir = clean_target_dir ?? settings['clean-target']
+			var resize = include_orig && max_size && this.makeResizedImage
 				&& settings['export-mode'] != 'copy best match'
 
-			// clear/backup target...
-			clean_target_dir = clean_target_dir === undefined ? 
-				settings['clean-target'] 
-				: clean_target_dir
-			clean_target_dir
-				&& fse.existsSync(path)
-				&& this.backupDir(path, logger)
-
-
-			// resolve relative paths...
-			if(/^(\.\.?[\\\/]|[^\\\/])/.test(path) 
-					// and skip windows drives...
-					&& !/^[a-z]:[\\\/]/i.test(path)){
-				// XXX do we need to normalize???
-				path = this.location.path +'/'+ path }
-
 			var json = this.json()
-
-			// get all loaded gids...
 			var gids = []
 			for(var r in json.data.ribbons){
 				this.data.makeSparseImages(json.data.ribbons[r], gids) }
-			gids = gids.compact()
-
-			// build .images with loaded images...
-			var images = {}
-			gids.forEach(function(gid){
-				var img = json.images[gid]
-				if(img){
-					images[gid] = json.images[gid] } })
-
-			// prepare and save index to target path...
-			json.data.order = gids
-			json.images = images
-			// XXX should we check if index dir is present in path???
-			var index_path = path +'/'+ this.config['index-dir']
-
-			// copy previews for the loaded images...
-			// XXX should also optionally populate the base dir and nested favs...
-			var base_dir = this.location.path
-
-
-			// check if we have naming conflicts...
+			json.data.order = gids = gids.compact()
+			// Marks and bookmarks are also serialized from this tag map.
+			var visible = new Set(gids)
+			for(var map of [json.data.tags?.tags, json.data.sort_order, json.data.sort_cache]){
+				for(var key of Object.keys(map || {})){
+					if(Array.isArray(map[key])){
+						map[key] = map[key].filter(id => visible.has(id)) } } }
+			var images = json.images
+			json.images = {}
 			var conflicts = this.imageNameConflicts()
+			var pattern = this.config['export-conflicting-image-name'] || '%n%(-%g)c'
 
-			var pattern = this.config['export-conflicting-image-name'] || '%n%(-%g)c%e'
-			var total_len = this.data.length
+			return exportTo(this, path || (this.location.path && './exported'), clean_target_dir, logger, async function(dir, checkSession){
+				var index_path = exportPath(dir, that.config['index-dir'])
+				if(await file.hasIndex(dir, that.config['index-dir'])){
+					throw new Error('Export index already exists in '+ dir
+						+'. Select a new folder or enable Clean target to keep a backup.') }
+				var destinations = new Set()
+				for(var gid of gids){
+					checkSession()
+					var img = json.images[gid] = images[gid]
+					if(!img){
+						throw new Error('Missing image record: '+ gid) }
+					var base = img.base_path || that.location.path || '.'
+					delete img.base_path
+					if(img.type == 'virtual'){
+						continue }
+					await verifyOriginal(img, base)
+					checkSession()
+					var original = img.path
+					var previews = img.preview || {}
+					var sizes = Object.keys(previews)
+						.filter(function(size){
+							var p = previews[size]
+							// A preview may also point at the original file.
+							if(!p || (max_size && !(parseInt(size) <= max_size))
+									|| (original && pathlib.resolve(base, p) == pathlib.resolve(base, original))){
+								delete previews[size]
+								return false }
+							return true })
+						.sort(function(a, b){ return parseInt(b) - parseInt(a) })
+					if((!include_orig || max_size) && original){
+						// A symlink or hard link is also the original, even if its
+						// name and advertised preview size are different.
+						var source = await fse.stat(pathlib.resolve(base, original))
+							.catch(function(err){
+								if(err.code != 'ENOENT'){
+									throw err } })
+						if(source){
+							for(var size of sizes){
+								var stat = await fse.stat(pathlib.resolve(base, previews[size]))
+								if(stat.dev == source.dev && stat.ino == source.ino){
+									delete previews[size] } }
+							sizes = sizes.filter(function(size){ return size in previews }) } }
+					// Labels can be stale or wrong, even for an independent copy.
+					if(max_size){
+						for(var size of sizes){
+							var info = await requirejs('sharp')(pathlib.resolve(base, previews[size])).metadata()
+							if(!info.width || !info.height || Math.max(info.width, info.height) > max_size){
+								delete previews[size] } }
+						sizes = sizes.filter(function(size){ return size in previews }) }
+					checkSession()
+					var primary = original
+					if(!include_orig || !original || (max_size && !resize)){
+						var best = sizes.shift()
+						if(!best){
+							throw new Error('No matching preview for '+ (original || gid)) }
+						primary = previews[best]
+						delete previews[best] }
 
+					var name = include_orig && original ? original : primary
+					if(conflicts && include_orig && original){
+						name = pathlib.join(pathlib.dirname(name), that.formatImageName(
+							pattern, gid, {conflicts: conflicts.conflicts})) }
 
-			var queue = []
+					// Preview paths can collide across independently built indexes.
+					var reserve = function(relative){
+						// Dropped files have absolute source paths. Keep only the
+						// filename in the copy, including for external previews.
+						if(pathlib.isAbsolute(relative)){
+							relative = pathlib.basename(relative) }
+						// A later preview scan derives ownership from the filename,
+						// even when the previous card's GID no longer applies.
+						var folder = pathlib.dirname(relative)
+						if(pathlib.dirname(folder) == that.config['index-dir']
+								&& /^\d+px$/.test(pathlib.basename(folder))){
+							var leaf = pathlib.basename(relative).replace(/^.*? - /, '')
+							relative = pathlib.join(folder, gid +' - '+ leaf) }
+						var to = exportPath(dir, relative)
+						if(destinations.has(to)){
+							to = exportPath(dir, pathlib.join(pathlib.dirname(relative),
+								gid +' - '+ pathlib.basename(relative))) }
+						if(destinations.has(to) || fse.existsSync(to)){
+							throw new Error('Export file already exists: '+ to) }
+						destinations.add(to)
+						return util.normalizePath(pathlib.relative(dir, to)) }
 
-			gids.map(function(gid){
-				var img = json.images[gid]
-				var img_base = img.base_path
-				var previews = img.preview
+					img.path = reserve(name)
+					var to = exportPath(dir, img.path)
+					if(resize && original){
+						// Orientation is stored in the index, not baked into the pixels.
+						await that.makeResizedImage('sync', gid, max_size, dir, {
+							name: img.path, literalName: true, transform: false, overwrite: false, logger })
+						await fse.access(to)
+					} else {
+						await copyExport(pathlib.resolve(base, primary), to, logger) }
+					// The exported primary can itself be a reduced preview.
+					var written = await fse.stat(to)
+					img.size = written.size
+					img.mtime = written.mtime
 
-				var from_path = img.path
-				var to_path = img.path
+					for(var size of sizes){
+						var preview = previews[size]
+						previews[size] = reserve(preview)
+						await copyExport(pathlib.resolve(base, preview),
+							exportPath(dir, previews[size]), logger) } }
 
-				// resolve name conflicts...
-				if(conflicts){
-					var base = pathlib.dirname(img.path || '')
-					var name = pathlib.basename(img.path || (img.name + img.ext))
+				checkSession()
+				var index = that.prepareIndexForWrite(json, true)
+				await file.writeIndex(index.index, index_path, index.date,
+					that.config['index-filename-template'], logger, {createOnly:true})
+				file.hideDirectory(index_path)
+			}).catch(function(err){
+				logger && logger.emit('error', err)
+				throw err }) }],
 
-					// update name via pattern...
-					name = that.formatImageName(pattern, 
-						gid, 
-						{
-							total_len: total_len,
-							conflicts: conflicts.conflicts,
-						})
-
-					// update name...
-					if(img.name){
-						img.name = img.name == img.path ? 
-								pathlib.join(base, name)
-							// name without extension...
-							: img.path == (img.name + img.ext) ? 
-								pathlib.join(base, name)
-									.split(/\./g)
-									.slice(0, -1)
-									.join('.')
-							// other name...
-							: img.name }
-
-					// update path...
-					to_path = img.path = pathlib.join(base, name)
-
-					// update previews...
-					// NOTE: this is needed if some of the previews are the 
-					// 		same as .path
-					Object.keys(img.preview || {})
-						.forEach(function(s){ 
-							var p = img.preview[s]
-							img.preview[s] = p == from_path ? 
-								to_path 
-								: p }) }
-
-				// NOTE: we are copying everything to one place so no 
-				// 		need for a base path...
-				delete img.base_path
-
-				if(previews || img.path){
-					var seen = new Set()
-					var max
-					var replace_orig = false
-					Object.keys(previews || {})
-						// limit preview size...
-						// NOTE: also remove the preview resolution if 
-						// 		it's smaller...
-						.filter(function(res){ 
-							// no size limit or match...
-							if(!max_size || parseInt(res) <= max_size){
-								// get the biggest remaining preview...
-								max = (max == null 
-										|| parseInt(res) > parseInt(max)) ?
-									res
-									: max
-								return true }
-							// skip and remove...
-							delete previews[res]
-							replace_orig = true })
-						// get paths...
-						.map(function(res){ 
-							if(res != max){
-								return decodeURI(previews[res]) }
-							// NOTE: we will skip including the preview 
-							// 		we are using as the primary image to
-							// 		save space...
-							delete previews[res] })
-						// add primary image (copy)...
-						// XXX check if any of the previews/main images 
-						// 		matches the size and copy instead of resize...
-						.concat((!resize
-								&& include_orig 
-								&& img.path) ? 
-							[[
-								(replace_orig && max != null) ? 
-									// replace the base image with the 
-									// largest available preview...
-									previews[max]
-									: from_path, 
-								img.path
-							]] 
-							: null)
-						// build the from/to paths...
-						.forEach(function(preview_path){
-							var to
-							if(preview_path == null){
-								return }
-							if(preview_path instanceof Array){
-								to = preview_path[1]
-								preview_path = preview_path[0] }
-
-							// we got a preview that is the same image as .path
-							if(preview_path == to_path){
-								to = to_path
-								preview_path = from_path }
-
-							var from = (img_base || base_dir) +'/'+ preview_path
-							to = path +'/'+ (to || preview_path)
-
-							// we do not need to report repeats...
-							// NOTE: these can occur because the same image can
-							// 		be included as a preview and as .path...
-							if(seen.has(to)){
-								return }
-
-							seen.add(to)
-
-							// XXX use queue for progress reporting...
-							logger && logger.emit('queued', to)
-
-							// destination exists...
-							if(fse.existsSync(to)){
-								logger && logger.emit('skipping', to)
-
-							// copy...
-							} else {
-								// XXX do we queue these or let the OS handle it???
-								// 		...needs testing, if node's fs queues the io
-								// 		internally then we do not need to bother...
-								queue
-									.push(copy(from, to)
-										.then(function(){
-											logger && logger.emit('done', to) })
-										.catch(function(err){
-											logger && logger.emit('error', err) })) } }) } })
-
-			// primary image (resize)...
-			resize
-				&& include_orig
-				&& queue
-					.push(this.makeResizedImage(gids, max_size, path, { 
-						// NOTE: we do not transform here so as to keep 
-						// 		the index as-is, minimizing changes...
-						transform: false, 
-						logger, 
-					}))
-
-			// index...
-			var index = this.prepareIndexForWrite(json, true)
-			// NOTE: if we are to use .saveIndex(..) here, do not forget
-			// 		to reset .changes
-			queue
-				.push(
-					file.writeIndex(
-						index.index,
-						index_path, 
-						index.date,
-						this.config['index-filename-template'], 
-						logger)
-						//logger || this.logger)
-				// set hidden file attribute on Windows...
-				.then(function(){
-					typeof(process) != 'undefined' 
-						&& (process.platform == 'win32' 
-							|| process.platform == 'win64')
-						&& child_process
-							.spawn('attrib', ['+h', index_path]) }))
-
-			return Promise.all(queue) }],
-
-	// XXX ASAP transform images on export when "copy best preview"...
-	// XXX ASAP test settings['export-mode'] = 'copy best match'
-	// XXX resolve env variables in path... (???)
-	// XXX report errors...
-	// XXX use tasks (???)
-	// XXX check global index ('%I') in crop...
-	// XXX make clean_target more error tolerant...
-	// XXX BUG: exporting and generating previews does odd things... (see keep)
 	exportImages: ['- File/Export/Export ribbons as directories',
 		core.doc`Export ribbons as directories
 
@@ -2479,144 +2637,57 @@ var FileSystemWriterActions = actions.Actions({
 						images
 						: [images] ) }
 
-			// XXX resolve env variables in path...
-			// 		...also add ImageGrid specifics: $IG_INDEX, ...
-			// XXX
-			path = path || './exported-dirs'
-			path = util.normalizePath(path)
-
-			// XXX resolve env variables in path...
-			// XXX
-
-			// resolve relative paths...
-			if(/^(\.\.?[\\\/]|[^\\\/])/.test(path) 
-					// and skip windows drives...
-					&& !/^[a-z]:[\\\/]/i.test(path)){
-				// XXX do we need to normalize???
-				path = this.location.path +'/'+ path }
-
-			var to_dir = path
-
-			// get/set the config data...
-			// XXX should this store the last set???
-			level_dir = level_dir === undefined ?
-				level_dir 
-				: (level_dir 
-					|| settings['level-directory-name'] 
-						|| 'fav')
-			size = size 
-				|| settings['preview-size'] 
-				|| 1000
+			size = size || settings['preview-size'] || 1000
 			var resize = this.makeResizedImage
 				&& settings['export-mode'] != 'copy best match'
-			pattern = pattern 
-				|| settings['preview-name-pattern'] 
-				|| EXPORT_PREVIEW_NAME
-			include_virtual = include_virtual === undefined ?
-				settings['include-virtual']
-				: include_virtual
-
-			// clear/backup target...
-			clean_target_dir = clean_target_dir === undefined ? 
-				settings['clean-target'] 
-				: clean_target_dir
-			clean_target_dir
-				&& fse.existsSync(to_dir)
-				&& this.backupDir(to_dir, logger)
-
-			// check if we have naming conflicts...
+			pattern = pattern || settings['preview-name-pattern'] || EXPORT_PREVIEW_NAME
+			include_virtual = include_virtual ?? settings['include-virtual']
+			clean_target_dir = clean_target_dir ?? settings['clean-target']
 			var conflicts = this.imageNameConflicts()
 
-			// XXX need to abort on fatal errors...
-			return Promise.all(this.data.ribbon_order
-				.slice()
-				.reverse()
-				.map(function(ribbon){
-					// NOTE: this is here to keep the specific path local to 
-					// 		this scope...
-					var img_dir = to_dir
+			return exportTo(this, path || (this.location.path && './exported-dirs'), clean_target_dir, logger, async function(dir, checkSession){
+				var img_dir = dir
+				for(var ribbon of that.data.ribbon_order.slice().reverse()){
+					checkSession()
+					var row = that.data.ribbons[ribbon]
+					for(var gid of row){
+						if(gid == null || (images && !images.has(gid))){
+							continue }
+						checkSession()
+						var img = that.images[gid]
+						if(img.type == 'virtual'){
+							if(!include_virtual){ continue }
+						} else {
+							await verifyOriginal(img, img.base_path || base_dir || '.')
+							checkSession() }
+						var name = that.formatImageName(pattern, gid, {
+							len: row.len, total_len: that.data.length,
+							conflicts: conflicts && conflicts.conflicts,
+						}).replace(/^[/\\]+/, '')
+						if(img.type == 'virtual' && !pathlib.extname(name)){
+							name += '.txt' }
 
-					var res = ensureDir(pathlib.dirname(img_dir))
-						// XXX do we need error handling here???
-						.catch(function(err){
-							logger && logger.emit('error', err) })
-						.then(function(){
-							// XXX revise...
-							var len = that.data.ribbons[ribbon].len
-							var total_len = that.data.length
+						var to = exportPath(img_dir, name)
+						if(fse.existsSync(to)){
+							throw new Error('Export file already exists: '+ to) }
 
-							that.data.ribbons[ribbon].forEach(function(gid){
-								if(images != null
-										&& ! images.has(gid)){
-									return }
-
-								var img = that.images[gid]
-
-								// XXX get/form image name... 
-								// XXX might be a good idea to connect this to the info framework...
-								// XXX generate next name if write failed...
-								var name = that.formatImageName(pattern, 
-									gid, 
-									{
-										len: len,
-										total_len: total_len,
-										conflicts: conflicts.conflicts,
-									})
-
-								// handle virtual blocks...
-								if(img.type == 'virtual'){
-									name = (img.ext || pathlib.extname(name) != '') ? 
-										name 
-										: name +'.txt'
-									to = img_dir +'/'+ name
-
-									logger && logger.emit('queued', to)
-
-									var res = include_virtual 
-										&& !fse.existsSync(to)
-										&& outputFile(to, img.text || '')
-
-								// normal images (resize)...
-								} else if(resize){
-									// XXX should this be sync???
-									return that.makeResizedImage(gid, size, img_dir, { name, logger })
-
-								// normal images (copy)...
-								} else {
-									//*/
-									// NOTE: we are intentionally losing image dir 
-									// 		name here -- we do not need to preserve 
-									// 		topology when exporting...
-									var img_name = pathlib.basename(img.path || (img.name + img.ext))
-
-									// get best preview...
-									var from = (img.base_path || base_dir) 
-											+'/'
-											+ that.images.getBestPreview(gid, size).url
-
-									var to = img_dir +'/'+ name
-
-									logger && logger.emit('queued', to)
-
-									var res = !fse.existsSync(to)
-										&& copy(from, to) }
-
-								// destination exists...
-								if(!res){
-									logger && logger.emit('skipping', to)
-
-								} else {
-									return res 
-										.then(function(){
-											logger && logger.emit('done', to) })
-										.catch(function(err){
-											logger && logger.emit('error', err) }) } }) })
-
-					to_dir += level_dir != null ? 
-						'/'+level_dir
-						: ''
-
-					return res })) }],
+						if(img.type == 'virtual'){
+							await outputFile(to, img.text || '', {flag: 'wx'})
+						} else if(resize){
+							// The outer export owns scheduling and completion.
+							// Run each resize through the queue's direct mode.
+							await that.makeResizedImage('sync', gid, size, img_dir,
+								{ name, literalName: true, logger, overwrite: false })
+							await fse.access(to)
+						} else {
+							var preview = that.images.getBestPreview(gid, size)
+							var from = pathlib.resolve(img.base_path || base_dir || '.', preview.url)
+							await copyExport(from, to, logger) } }
+					if(level_dir){
+						img_dir = exportPath(img_dir, level_dir) } }
+			}).catch(function(err){
+				logger && logger.emit('error', err)
+				throw err }) }],
 	exportImage: ['- File/Export/Export current image',
 		'exportImages: "current" ... -- '],
 })
@@ -2641,25 +2712,12 @@ module.FileSystemWriter = core.ImageGridFeatures.Feature({
 
 	isApplicable: function(){ return this.runtime.node },
 
-	// monitor changes...
-	// XXX should we use .load(..) to trigger changes instead of .loadURLs(..)???
-	// 		...the motivation is that .crop(..) may also trigger loads...
-	// 		....needs more thought...
+	// Track edits even when .changes is already true or the same tag
+	// is edited again while writing its previous value.
 	handlers: [
-		// clear changes...
-		// XXX currently if no args are passed then nothing is 
-		// 		done here, this might change...
-		['saveIndex',
-			function(res, path){
-				// NOTE: if saving to a different path than loaded do not
-				// 		drop the .changes flags...
-				if(!path || path == this.location.path){
-					//this.markChanged('none')
-					var that = this
-					res.then(function(){
-						// XXX should be done for all things that save...
-						that.saved()
-						that.markChanged('none') }) } }],
+		['markChanged',
+			function(){
+				this.__index_revision = (this.__index_revision || 0) + 1 }],
 	],
 })
 
@@ -2831,9 +2889,17 @@ var FileSystemWriterUIActions = actions.Actions({
 			launching .exportIndexDialog(..)
 		`,
 		function(){ 
-			this.location.path ? 
-				this.saveIndex() 
-				: this.exportIndexDialog() }],
+			if(!this.location.path){
+				return this.exportIndexDialog() }
+			var saving = this.saveIndex()
+			// Keyboard shortcuts do not await actions. Keep the original
+			// rejected promise available to programmatic callers as well.
+			saving.catch(function(err){
+				var message = 'Could not save index.\n' + err.message
+				typeof(window) != 'undefined' && window.alert ?
+					window.alert(message)
+					: console.error(message) })
+			return saving }],
 	// XXX should this be a UI action???
 	// 		...at this point this depends on .saveIndexHere(..), thus 
 	// 		it is here...
@@ -3045,7 +3111,7 @@ var FileSystemWriterUIActions = actions.Actions({
 				function(){ 
 					return (settings['path'] = 
 						settings['path'] 
-						|| './') }], 
+						|| (actions.location.path ? './' : '')) }],
 				{ 
 					buttons: [
 						['browse', function(p){
@@ -3244,8 +3310,16 @@ var FileSystemWriterUIActions = actions.Actions({
 					{
 						cls: 'selected',
 						open: function(){
-							that.exportAs(settings)
-							dialog.close() },
+							if(dialog.exporting){
+								return }
+							dialog.exporting = true
+							Promise.resolve()
+								.then(function(){ return that.exportAs(settings) })
+								.then(function(){ dialog.close() }, function(err){
+									// saveIndexHere already reports its own failures.
+									if(mode != mode_aliases['save']){
+										window.alert('Could not export.\n'+ (err.message || err)) }
+									dialog.exporting = false }) },
 						buttons: [
 							['<i><small>Save preset</small></i>',
 								function(_, elem){
@@ -3302,7 +3376,7 @@ var FileSystemWriterUIActions = actions.Actions({
 			// generic helpers...
 			var getName = function(preset){
 				var date = preset.date
-					&& Date.fromTimeStamp(preset.date).toShortDate()
+					&& formatSaveDate(preset.date)
 				date = date ? 
 					date + ' - '
 					: ''

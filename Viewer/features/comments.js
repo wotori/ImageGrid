@@ -59,8 +59,8 @@ module.Comments = core.ImageGridFeatures.Feature({
 					res.comments = JSON.parse(JSON.stringify(this.comments)) } }],
 		['load',
 			function(_, data){
-				if(data.comments != null){
-					this.comments = data.comments } }],
+				// A fresh folder must not inherit another archive's notes.
+				this.comments = data.comments || {raw:{}} }],
 
 		// prepare comments for saving to "comments/<keyword>"...
 		//
@@ -126,6 +126,18 @@ var FileSystemCommentsActions = actions.Actions({
 					logger)
 		}],
 	//*/
+	// Read before committing a single editable index to the viewer. Keep
+	// the result independent of the current session until loading succeeds.
+	readIndexComments: ['- File/',
+		async function(path, date, logger){
+			var dir = path +'/'+ this.config['index-dir'] +'/comments'
+			try {
+				var res = await file.loadIndex(dir, false, date, logger)
+				return res[dir] || {}
+			} catch(err){
+				if(err.code == 'ENOENT' && err.syscall == 'scandir'){
+					return {} }
+				throw err } }],
 	loadComments: ['- File/',
 		function(path, date, logger){
 			if(this.location.load != 'loadIndex'){
@@ -135,34 +147,29 @@ var FileSystemCommentsActions = actions.Actions({
 			logger = logger && logger.push('Load comments')
 
 			var that = this
-			var loaded = this.location.loaded
+			var loaded = this.location.loaded || [this.location.path]
 
 			// prepare empty comments...
 			// XXX should we reset or just merge???
-			this.comments = { raw: {} }
+			var comments = this.comments = { raw: {} }
 
 			return Promise.all(loaded.map(function(path){
-				var comments_dir = that.config['index-dir'] +'/comments'
-
-				return file.loadIndex(path +'/'+ comments_dir, false, date, logger)
-					.then(function(res){
-						var c = res[path +'/'+ comments_dir]
-
-						// no comments present...
-						if(c == null){
-							return res }
+				return that.readIndexComments(path, date, logger)
+					.then(function(c){
+						if(that.comments !== comments){
+							return }
 
 						// if we have no sub-indexes just load the 
 						// comments as-is...
 						if(loaded.length == 1){
 							that.comments = JSON.parse(JSON.stringify(c))
-							that.comments.raw = {path: c}
+							that.comments.raw = { [path]: c }
 
 						// sub-indexes -> let the client merge their stuff...
 						} else {
 							that.comments.raw[path] = c } 
 
-						return res }) })) }],
+						return {[path +'/'+ that.config['index-dir'] +'/comments']: c} }) })) }],
 })
 
 
@@ -187,10 +194,17 @@ module.FileSystemComments = core.ImageGridFeatures.Feature({
 
 				res.then(
 					function(){
+						var location = that.location
+						// Only read-only merged views defer loading their notes.
+						if((location.loaded || []).length < 2){
+							return }
+						var read = function(){
+							if(that.location === location){
+								Promise.resolve(that.loadComments(null, location.from))
+									.catch(function(err){ console.error(err) }) } }
 						delay < 0 ?
-							that.loadComments()
-							: setTimeout(function(){
-								that.loadComments() }, delay || 0) },
+							read()
+							: setTimeout(read, delay || 0) },
 					function(){}) }],
 	],
 })

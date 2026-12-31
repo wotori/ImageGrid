@@ -478,12 +478,19 @@ module.GLOBAL_KEYBOARD = {
 	},
 }
 
+// Without an explicit Command binding, dispatch falls back to the plain
+// letter (for example S opens the slideshow and C crops the selection).
+if(typeof process != 'undefined' && process.platform == 'darwin'){
+	const viewerKeys = GLOBAL_KEYBOARD.Viewer
+	for(const key of ['S', 'Z', 'shift_Z', 'C']){
+		viewerKeys['meta_'+ key] = viewerKeys['ctrl_'+ key] }
+	GLOBAL_KEYBOARD['Single Image'].meta_C = 'NEXT' }
+
 
 
 /*********************************************************************/
 // XXX add loading/storing of kb bindings...
 
-// XXX need a clean deep copy to restore...
 var KeyboardActions = actions.Actions({
 	config: {
 		// Sets the target element to which the keyboard event handler 
@@ -643,11 +650,10 @@ var KeyboardActions = actions.Actions({
 
 
 	// Key bindings ---------------------------------------------------
-	// XXX need a clean deep copy to restore...
 	resetKeyBindings: ['Interface/Restore default key bindings',
 		core.doc`Restore default keyboard bindings`,
 		function(){ 
-			thiis.__keyboard_config = GLOBAL_KEYBOARD }],
+			this.__keyboard_config = structuredClone(GLOBAL_KEYBOARD) }],
 	keyHandler: ['- Interface/Get or set key handler',
 		// XXX this is essentially a copy of the docs for keyboard.handler(..), 
 		// 		find a way to reuse...
@@ -861,6 +867,9 @@ var KeyboardActions = actions.Actions({
 
 			// start/reset keyboard handling...
 			if(state == 'on'){
+				// The configured target may have changed since the previous start.
+				if(this.__keyboard_handler){
+					this.__keyboard_event_source.off('keydown', this.__keyboard_handler) }
 				// NOTE: the target element must be focusable...
 				var target =
 				this.__keyboard_event_source =
@@ -869,10 +878,6 @@ var KeyboardActions = actions.Actions({
 					: this.config['keyboard-event-source'] == 'viewer' ? this.dom
 					: this.config['keyboard-event-source'] == 'document' ? $(document)
 					: $(this.config['keyboard-event-source'])
-
-				// need to reset...
-				this.__keyboard_handler
-					&& target.off('keydown', this.__keyboard_handler)
 
 				// make the base handler...
 				var handler = this.keyPress.bind(this)
@@ -939,7 +944,7 @@ module.Keyboard = core.ImageGridFeatures.Feature({
 		['start',
 			function(){
 				var that = this
-				this.__keyboard_config = this.keybindings || GLOBAL_KEYBOARD
+				this.__keyboard_config = this.keybindings || structuredClone(GLOBAL_KEYBOARD)
 
 				// string action call parser...
 				//this.parseStringHandler = this.parseStringAction

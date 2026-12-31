@@ -12,10 +12,15 @@ if(typeof(process) != 'undefined'){
 	var url = requirejs('url')
 }
 
-var electron
-try{
-	electron = requirejs('electron')
-} catch(e){ }
+// Importing the Electron npm package in a CLI process can download the
+// desktop runtime. Only the renderer needs the native module here.
+var electron = typeof(process) != 'undefined'
+	&& process.type === 'renderer' && process.versions.electron && requirejs('electron')
+
+if(electron && electron.ipcRenderer){
+	electron.ipcRenderer.on('full-screen-changed', function(event, enabled){
+		document.appFullScreen = enabled
+		document.body.classList.toggle('full-screen-mode', enabled) }) }
 
 var VERSION = require('version').version
 
@@ -34,7 +39,7 @@ var widgets = require('features/ui-widgets')
 
 // XXX this includes a WebKit bug patch -- see inside...
 var img2canvas = 
-function({url, orientation, flipped}, callback){
+function({url, orientation = 0, flipped}, callback, fail){
 
 	// XXX PATCH...
 	// XXX <canvas>.drawImage(..) seems to take EXIF into account, ignoring 
@@ -62,6 +67,9 @@ function({url, orientation, flipped}, callback){
 				.removeChild(PATCHED_ELEMENTS) }
 
 	var img = new Image
+	img.onerror = function(){
+		CLEANUP_PATCH()
+		fail && fail(new Error('Cannot open image for copying')) }
 	img.onload = function(){
 		// XXX .naturalWidth/.naturalHeight seem to ignore .imageOrientation 
 		// 		setting and orient the image via exif while .width/.height
@@ -257,6 +265,21 @@ module.NWHost = core.ImageGridFeatures.Feature({
 //---------------------------------------------------------------------
 
 var ElectronHostActions = actions.Actions({
+	// Loading a new folder marks every photo for its first save.
+	// Avoid prompting on a fresh, untouched import or the startup screen.
+	confirmClose: ['- Window/',
+		function(){
+			// Named orders and collections need not create undo entries.
+			// A collection can also be the only edit in an empty view.
+			var selection = this.location?.addedRibbon || Object.values(this.collections || {}).some(Boolean)
+				|| Object.keys(this.data?.sort_order || {}).length > 0
+				|| this.data?.sort_method
+				|| (this.location?.load != 'loadIndex' &&
+					this.data?.order.some(gid => this.images[gid]?.comment))
+			var dirty = this.changes && (selection || this.location?.load == 'loadIndex'
+				|| (this.data?.order.length && this.journalUnsaved?.length))
+			return !dirty || electron.ipcRenderer.sendSync('confirmDiscard') }],
+
 	// window stuff...
 	// XXX should this be nested in a .window object???
 	// XXX should these be props or methods???
@@ -326,21 +349,55 @@ var ElectronHostActions = actions.Actions({
 			if(action == '?'){
 				return document.appDevTools }
 			electron.ipcRenderer.send('openDevTools') }],
-	// XXX make this portable (osx, linux)...
+	clientReview: ['File/Client review',
+		core.doc`Review visible local photos with temporary picks.
+			Use Left and Right to browse and Space to pick. Copy the
+			list before closing to keep it. The index is never changed.`,
+		function(){
+			var images = this.images
+			var data = this.data
+			var revision = this.__index_revision
+			var originals = []
+			var photos = []
+			var start = 0
+			for(var gid of this.data.getImages()){
+				var img = this.images[gid]
+				var preview = img && this.images.getBestPreview(gid, 2048)
+				if(!preview?.url || /^(?:data:|blob:|[a-z]+:\/\/)/i.test(preview.url)){
+					continue }
+				if(gid === this.current){ start = photos.length }
+				originals.push(img)
+				photos.push({
+					file: pathlib.resolve(img.base_path || this.location.path || '.',preview.url),
+					name: pathlib.basename(img.path || preview.url),
+					angle: Number(img.orientation) || 0,
+					horizontal: !!img.flipped?.includes('horizontal'),
+					vertical: !!img.flipped?.includes('vertical'),
+				}) }
+			if(!photos.length){
+				return window.alert('Open local photos to start a client review.') }
+			// Check the entire selection before showing even the first frame.
+			// A folder or collection switch during the checks cancels the request.
+			var opening = (async () => {
+				for(var i = 0; i < originals.length; i += 32){
+					await Promise.all(originals.slice(i,i+32).map(img =>
+						this.verifyCachedPreview(img)))
+					if(images !== this.images || data !== this.data
+							|| revision !== this.__index_revision){
+						throw new Error('Selection changed. Reopen client review.') } }
+				electron.ipcRenderer.send('client-review',photos,start) })()
+			// Menu actions need a visible warning. Awaiting callers also
+			// need the failure rather than a successful, empty result.
+			opening.catch(err => window.alert('Could not start client review.\n' + err.message))
+			return opening }],
+
 	showInFolder: ['File|Image/Show in $folder',
 		function(image){
-			image = this.images[this.data.getImage(image)]
-
-			var base = image.base_path || this.location.path
-			var filename = image.path
-			var path = pathlib.normalize(base + '/' + filename)
-
-			requirejs('child_process')
-				// XXX this is windows-specific...
-				.exec(`explorer.exe /select,"${ pathlib.normalize(path) }"`)
-				// XXX osx...
-				//.exec('open -R '+JSON.stringify(path))
-		}],
+			var img = this.images[this.data.getImage(image)]
+			if(!img || !img.path || img.path.startsWith('data:')){
+				return }
+			electron.shell.showItemInFolder(pathlib.resolve(
+				img.base_path || this.location.path || '.', img.path)) }],
 
 	// XXX make this a real toggler...
 	toggleSplashScreen: ['Interface/',
@@ -370,21 +427,33 @@ var ElectronHostActions = actions.Actions({
 		NOTE: this will rotate and flip the image according to image metadata...
 		`,
 		function(size){
-			var that = this
-			var url = this.images.getBestPreview(this.current, size, true).url
-			// prep image for copy...
-			img2canvas({
-				...this.images[this.current], 
-				url,
-			}, function(c){
-				electron.clipboard.write({
-					bookmark: that.images.getImageFileName(),
-					// compatibility -- windows paths...
-					text: process.platform.startsWith('win') ?
-						url.replace(/\//g, '\\')
-						: url,
-					image: electron.nativeImage.createFromDataURL(c.toDataURL('image/png')),
-				}) }) }],
+			var img = this.images[this.current]
+			var preview = this.images.getBestPreview(this.current, size, true)
+			if(!img || !preview){
+				return }
+			// Chromium accepts an image and a text alternative in one write.
+			// Retain the selected path even if focus changes while decoding.
+			var isURL = /^(?:data:|blob:|[a-z]+:\/\/)/i.test(preview.url)
+			var path = isURL ? preview.url : pathlib.normalize(preview.url)
+			// A literal '%' or '#' is part of the filename. Only encode
+			// the image source, leaving the clipboard text usable as a path.
+			var source = isURL ? path : url.pathToFileURL(path).href
+			var verify = !isURL && preview.size != 'Original' && this.verifyCachedPreview ?
+				this.verifyCachedPreview(img) : Promise.resolve()
+			var copying = verify.then(() => new Promise(function(resolve, reject){
+				img2canvas({...img, url: source}, function(canvas){
+					canvas.toBlob(function(blob){
+						blob ? resolve(blob) : reject(new Error('Cannot encode image'))
+					}, 'image/png')
+				}, reject)
+			})).then(function(blob){
+				return navigator.clipboard.write([new ClipboardItem({
+					'image/png': blob,
+					'text/plain': new Blob([path], {type: 'text/plain'}),
+				})]) })
+			copying.catch(function(err){
+				console.error('Cannot copy image:', err) })
+			return copying }],
 	paste: ['- Image|Edit/Paste image',
 		function(){
 			// XXX
@@ -588,10 +657,11 @@ var WindowedAppControlActions = actions.Actions({
 	},
 
 	close: ['File|Window/Close viewer',
-		function(){ 
-			this.stop()
-			window.close() 
-		}],
+		function(){
+			// Electron may cancel the native close. Stop only after confirmation.
+			if(!this.runtime.electron){
+				this.stop() }
+			window.close() }],
 
 	storeWindowGeometry: ['- Window/Store window state',
 		function(){
@@ -634,8 +704,8 @@ var WindowedAppControlActions = actions.Actions({
 			} else {
 				var w = cfg.width || 800
 				var h = cfg.height || 600 
-				var x = cfg.x || (screen.width - w)/2
-				var y = cfg.y || (screen.height - h)/2
+				var x = cfg.x ?? (screen.width - w)/2
+				var y = cfg.y ?? (screen.height - h)/2
 
 				this.position = [x, y]
 				this.size = [w, h] } }],
@@ -667,16 +737,7 @@ module.WindowedAppControl = core.ImageGridFeatures.Feature({
 
 	actions: WindowedAppControlActions,
 
-	// XXX BUG: when running in electron:
-	// 			- loading this breaks the other buttons (menu, collections, ...)
-	// 			- .toggleFullScreen(..) works in an odd manner -- ok when 
-	// 				explicitly called or button pushed but in opposite manner 
-	// 				when F11 (FIXED?)
-	// 			- ready protocol breaks -- need to call .ready() to unstall 
-	// 				the viewer
-	// 		...does this all have anything to do with double init???
 	isApplicable: function(){ return this.runtime.desktop },
-	//isApplicable: function(){ return this.runtime.desktop && !this.runtime.electron },
 
 	// XXX show main window...
 	handlers: [
@@ -703,8 +764,8 @@ module.WindowedAppControl = core.ImageGridFeatures.Feature({
 					var H = screen.height
 					var w = cfg.width || Math.max(0.8 * W, 600)
 					var h = cfg.height || Math.max(0.8 * H, 400)
-					var x = cfg.x || (W - w)/2
-					var y = cfg.y || (H - h)/2
+					var x = cfg.x ?? (W - w)/2
+					var y = cfg.y ?? (H - h)/2
 
 					this.position = [x, y]
 					this.size = [w, h] }

@@ -21,7 +21,6 @@ if(process.env.IMAGEGRID_DEBUG){
 
 /*********************************************************************/
 
-//require('v8-compile-cache')
 
 var electron = require('electron')
 var path = require('path')
@@ -87,39 +86,36 @@ function createSplash(force=false){
 		protocol: 'file:',
 		slashes: true
 	}))
-	SPLASH.once('ready-to-show', function(){
-		this.webContents
-			// see if the splash screen is disabled...
-			.executeJavaScript('localStorage.disableSplashScreen')
-				.then(function(disabled){
-					// update version...
-					disabled
-						|| SPLASH.webContents
-							.executeJavaScript(
-								`document.getElementById("version").innerText = "${VERSION}"`)
-					// show/destroy..
-					disabled ?
-						SPLASH.destroy()
-						: SPLASH.show() }) })
-	SPLASH.on('closed', 
-		function(){ 
-			SPLASH = null 
-			WIN
-				&& WIN.webContents.executeJavaScript('document.appSplashScreen = false') })
+	// Closing and reopening the splash can race both the preference read
+	// and the timeout. Each callback belongs to this window only.
+	var splash = SPLASH
+	splash.once('ready-to-show', async function(){
+		try {
+			var disabled = await splash.webContents.executeJavaScript('localStorage.disableSplashScreen')
+			if(splash !== SPLASH || splash.isDestroyed()){
+				return }
+			if(disabled){
+				return splash.destroy() }
+			await splash.webContents.executeJavaScript(
+				`document.getElementById("version").innerText = ${JSON.stringify(VERSION)}`)
+			if(splash === SPLASH && !splash.isDestroyed()){
+				splash.show() }
+		} catch(err){
+			if(!splash.isDestroyed()){
+				console.error(err)
+				splash.destroy() } } })
+	splash.on('closed', function(){
+		if(splash === SPLASH){
+			SPLASH = null
+			WIN && WIN.webContents.send('viewer-state', {appSplashScreen: false}) } })
 
-	// handle main window state...
-	WIN
-		&& WIN.webContents.executeJavaScript('document.appSplashScreen = true')
+	WIN && WIN.webContents.send('viewer-state', {appSplashScreen: true})
+	if(SPLASH_TIMEOUT){
+		setTimeout(function(){
+			if(!splash.isDestroyed()){
+				splash.destroy() } }, SPLASH_TIMEOUT) }
 
-	// auto-close splash...
-	SPLASH_TIMEOUT
-		&& setTimeout(
-			function(){
-				SPLASH 
-					&& SPLASH.destroy() }, 
-			SPLASH_TIMEOUT)
-
-	return SPLASH }
+	return splash }
 
 
 // Create main window...
@@ -139,10 +135,12 @@ function createWindow(force=false){
 	// Create the browser window.
 	WIN = new BrowserWindow({
 		webPreferences: {
-			nodeIntegration: true,
-			nodeIntegrationInWorker: true,
-			contextIsolation: false,
-			enableRemoteModule: true,
+			nodeIntegration: false,
+			nodeIntegrationInWorker: false,
+			contextIsolation: true,
+			// The isolated preload owns the existing native image pipeline.
+			sandbox: false,
+			preload: path.join(__dirname, 'preload.js'),
 		},
 
 		// let the window get ready before we show it to the user...
@@ -163,41 +161,44 @@ function createWindow(force=false){
 	})
 	// disable default menu...
 	WIN.setMenu(null)
-	WIN.loadURL(url.format({
-		pathname: path.join(__dirname, 'index.html'),
-		protocol: 'file:',
-		slashes: true,
-	}))
+	WIN.webContents.setWindowOpenHandler(() => ({action:'deny'}))
+	WIN.webContents.on('will-navigate', event => event.preventDefault())
+	WIN.webContents.on('will-attach-webview', event => event.preventDefault())
+	WIN.loadURL(url.pathToFileURL(path.join(__dirname, 'desktop.html')).href)
 
-	WIN.once('ready-to-show', 
-		function(){ 
-			WIN.webContents.executeJavaScript(`
-				document.readyToShow = true 
-
-				// XXX make these a prop...
-				document.appFullScreen = false
-				document.appDevTools = false
-			`) 
-			// splash screen...
-			WIN.webContents.executeJavaScript(
-				SPLASH ?
-					'document.appSplashScreen = true'
-					: 'document.appSplashScreen = false') })
+	WIN.webContents.on('did-finish-load', function(){
+		WIN.webContents.send('viewer-focus', WIN.isFocused())
+		WIN.webContents.send('viewer-state', {
+			readyToShow: true,
+			appDevTools: WIN.webContents.isDevToolsOpened(),
+			appSplashScreen: !!SPLASH,
+		}) })
+	// On macOS a request can complete asynchronously. Window manager
+	// shortcuts can also change the state without sending a renderer IPC.
+	WIN.on('enter-full-screen', function(){
+		WIN.webContents.send('full-screen-changed', true) })
+	// The OS can deactivate a window while Chromium retains DOM focus.
+	WIN.on('blur', () => WIN && WIN.webContents.send('viewer-focus', false))
+	WIN.on('focus', () => WIN && WIN.webContents.send('viewer-focus', true))
+	WIN.on('restore', recoverWindow)
+	WIN.on('leave-full-screen', function(){
+		recoverWindow()
+		WIN.webContents.send('full-screen-changed', false) })
 	WIN.on('closed', 
 		function(){ WIN = null })
 
 	// devtools...
 	WIN.webContents.on('devtools-opened', 
 		function(){
-			WIN && WIN.webContents.executeJavaScript('document.appDevTools = true') })
+			WIN && WIN.webContents.send('viewer-state', {appDevTools: true}) })
 	WIN.webContents.on('devtools-closed', 
 		function(){
-			WIN && WIN.webContents.executeJavaScript('document.appDevTools = false') })
+			WIN && WIN.webContents.send('viewer-state', {appDevTools: false}) })
 
 	// handle env...
 	// devtools for different windows...
 	process.env.IMAGEGRID_DEBUG
-		&& WIN.openDevTools({mode: 'undocked'})
+		&& WIN.webContents.openDevTools({mode: 'undocked'})
 	// Force show window...
 	process.env.IMAGEGRID_FORCE_SHOW
 		&& WIN.show()
@@ -212,6 +213,8 @@ function createWindow(force=false){
 //
 function start(){
 	var _start = function(){
+		electron.screen.on('display-removed', recoverWindow)
+		electron.screen.on('display-metrics-changed', recoverWindow)
 		createSplash()
 		createWindow() }
 	// NOTE: by this time (arg parsing and stuff) the app may already 
@@ -225,52 +228,111 @@ function start(){
 //---------------------------------------------------------------------
 // Event handlers...
 
+// A close event must be accepted or cancelled before beforeunload returns.
+// The renderer cannot supply dialog text, a file path or a command.
+function fromViewer(event){
+	return WIN && event.sender === WIN.webContents
+		&& event.senderFrame === WIN.webContents.mainFrame }
+
+ipcMain.on('confirmDiscard', function(event){
+	event.returnValue = !!fromViewer(event) && electron.dialog.showMessageBoxSync(WIN, {
+		type: 'warning',
+		message: 'Close ImageGrid and discard unsaved changes?',
+		detail: 'To keep your edits, continue editing and save the index first.',
+		buttons: ['Continue editing', 'Discard changes'],
+		defaultId: 0,
+		cancelId: 0,
+		noLink: true,
+	}) === 1 })
+
+// Review receives a frozen selection of local filenames. The child has no
+// channel back to the edit session and never receives an index or commands.
+var review
+ipcMain.on('client-review', function(event, items, start){
+	if(!fromViewer(event) || !Array.isArray(items) || !items.length ||
+			!Number.isInteger(start) || start < 0 || start >= items.length){
+		return }
+	if(review && !review.isDestroyed()){
+		return review.focus() }
+	const photos = []
+	for(const item of items){
+		if(!item || typeof item.file !== 'string' || !path.isAbsolute(item.file) ||
+				typeof item.name !== 'string' || ![0,90,180,270].includes(item.angle)){
+			return }
+		photos.push({
+			url: url.pathToFileURL(item.file).href,
+			name: path.basename(item.name),
+			angle: item.angle, x:item.horizontal ? -1 : 1, y:item.vertical ? -1 : 1,
+		}) }
+	const child = review = new BrowserWindow({
+		parent: WIN, modal:true, show:false, width:1040, height:760,
+		minWidth:480, minHeight:360, backgroundColor:'#191919',
+		webPreferences: {
+			sandbox:true, contextIsolation:true, nodeIntegration:false,
+			preload:path.join(__dirname,'review.js'),
+		},
+	})
+	child.setMenu(null)
+	child.webContents.setWindowOpenHandler(() => ({action:'deny'}))
+	child.webContents.on('will-navigate', event => event.preventDefault())
+	child.once('closed', () => { if(review === child){ review = null } })
+	child.webContents.once('did-finish-load', () => {
+		child.webContents.send('review-photos',photos,start)
+		child.show() })
+	child.loadURL(url.pathToFileURL(path.join(__dirname,'review.html')).href)
+})
+
 // Window states...
-ipcMain.on('show', 
-	function(){ WIN && WIN.show() })
-ipcMain.on('hide', 
-	function(){ WIN && WIN.hide() })
+function recoverWindow(){
+	if(!WIN || WIN.isDestroyed() || WIN.isMinimized() || WIN.isFullScreen()){ return }
+	// Keep valid positions on secondary displays, including negative x.
+	// Recover a window whose saved monitor has been unplugged.
+	var bounds = WIN.getBounds()
+	var visible = electron.screen.getAllDisplays().some(function({workArea: area}){
+		return Math.min(bounds.x + bounds.width, area.x + area.width)
+				- Math.max(bounds.x, area.x) >= 64
+			&& Math.min(bounds.y + bounds.height, area.y + area.height)
+				- Math.max(bounds.y, area.y) >= 64 })
+	if(!visible){
+		var area = electron.screen.getPrimaryDisplay().workArea
+		var width = Math.min(bounds.width, area.width)
+		var height = Math.min(bounds.height, area.height)
+		WIN.setBounds({width, height,
+			x: area.x + Math.floor((area.width - width)/2),
+			y: area.y + Math.floor((area.height - height)/2)}) }
+}
 
-ipcMain.on('minimize', 
-	function(){ WIN && WIN.minimize() })
+ipcMain.on('show', function(event){
+	if(!fromViewer(event)){
+		return }
+	recoverWindow()
+	WIN.show() })
+ipcMain.on('hide', function(event){
+	fromViewer(event) && WIN.hide() })
+ipcMain.on('minimize', function(event){
+	fromViewer(event) && WIN.minimize() })
 
-ipcMain.on('enterFullScreen', 
-	function(){ 
-		if(WIN){
-			WIN.setFullScreen(true) 
-			WIN.webContents.executeJavaScript('document.appFullScreen = true') } })
-ipcMain.on('exitFullScreen', 
-	function(){ 
-		if(WIN){
-			WIN.setFullScreen(false)
-			WIN.webContents.executeJavaScript('document.appFullScreen = false') } })
+ipcMain.on('enterFullScreen', function(event){
+	fromViewer(event) && WIN.setFullScreen(true) })
+ipcMain.on('exitFullScreen', function(event){
+	fromViewer(event) && WIN.setFullScreen(false) })
 
 // Splash screen...
-ipcMain.on('openSplashScreen', 
-	function(){ 
-		SPLASH 
-			|| createSplash() })
-ipcMain.on('closeSplashScreen', 
-	function(){ 
-		// force this to run after this frame avoiding races...
-		setTimeout(
-			function(){ 
-				SPLASH 
-					&& SPLASH.destroy() }, 
-			10) })
+ipcMain.on('openSplashScreen', function(event){
+	fromViewer(event) && createSplash() })
+ipcMain.on('closeSplashScreen', function(event){
+	if(!fromViewer(event) || !SPLASH){
+		return }
+	var splash = SPLASH
+	setTimeout(function(){
+		if(!splash.isDestroyed()){
+			splash.destroy() } }, 10) })
 
 // DevTools...
-// XXX need to focus devtools here...
-// 		see: webContents.getAllWebContents()
-ipcMain.on('openDevTools', 
-	function(){ 
-		WIN
-			&& WIN.openDevTools({
-				mode: 'undocked',
-				activate: true,
-			}) })
-ipcMain.on('closeDevTools', 
-	function(){ WIN && WIN.closeDevTools() })
+ipcMain.on('openDevTools', function(event){
+	fromViewer(event) && WIN.webContents.openDevTools({mode: 'undocked', activate: true}) })
+ipcMain.on('closeDevTools', function(event){
+	fromViewer(event) && WIN.webContents.closeDevTools() })
 
 
 
@@ -295,9 +357,15 @@ app.on('window-all-closed', function(){
 //---------------------------------------------------------------------
 // start things up...
 
-;(ELECTRON_PACKAGED ? 
-		process.argv.length > 1 
-		: process.argv.length > 2) ?
+// Chromium flags and Finder launch tokens are not ImageGrid commands.
+// Preserve the executable (and the entry script in development) for ig.js.
+var offset = ELECTRON_PACKAGED ? 1 : 2
+var args = process.argv.slice(1)
+	.filter(function(arg){
+		return !/^(?:--(?:inspect(?:-brk)?|remote-debugging-port|user-data-dir|no-sandbox|disable-gpu|enable-logging)(?:=|$)|-psn_)/.test(arg) })
+process.argv.splice(1, process.argv.length, ...args)
+
+process.argv.length > offset ?
 	// got some arguments -- delegate to ig.js...
 	(require('./ig') 
 		&& global.START_GUI 

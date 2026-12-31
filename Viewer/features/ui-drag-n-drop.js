@@ -27,72 +27,63 @@ module.DragAndDrop = core.ImageGridFeatures.Feature({
 	],
 
 	handlers: [
-		// XXX add type/handler registry -- might be a good idea to add 
-		// 		an action attribute/handler...
-		// XXX would be nice to load a directory tree as ribbons...
-		// XXX HACK-ish...
 		['start', function(){
 			var that = this
+			var viewer = this.ribbons.viewer[0]
+			var webUtils = this.runtime.electron && requirejs('electron').webUtils
+			this.__stopDrop && this.__stopDrop()
+
+			var latest
 			function handleDrop(evt){
-				event.stopPropagation()
-				event.preventDefault()
-
-				var files = event.dataTransfer.files
-				var lst = {}
-				var paths = []
-
-				// files is a FileList of File objects. List some properties.
-				var output = []
-				for (var i = 0, f; f = files[i]; i++) {
-					// only images...
-					if (!f.type.match('image.*')) {
-						continue }
-
-					if(f.path){
-						paths.push(f.path)
-
-					} else {
-						// XXX get the metadata...
-						lst[f.name] = {}
-
-						var reader = new FileReader()
-
-						reader.onload = (function(f){
-							return function(e){
-								// update the data and reload...
-								var gid = lst[f.name].gid
-								that.images[gid].path = e.target.result
-								that.ribbons.updateImage(gid)
-							} })(f)
-
-						reader.readAsDataURL(f) } }
-
-				if(paths.length > 0){
-					that.loadURLs(paths)
-
-				} else {
-					that.loadURLs(Object.keys(lst))
-
-					// add the generated stuff to the list -- this will help us id the 
-					// images when they are loaded later...
-					that.images
-						.forEach(function(gid, img){
-							lst[img.path].gid = gid
-							img.name = img.path
-								.split('.')
-								.slice(0, -1)
-								.join('.') }) } }
-			function handleDragOver(evt) {
 				evt.stopPropagation()
 				evt.preventDefault()
-				// Explicitly show this is a copy...
+				var files = Array.from(evt.dataTransfer.files)
+					.filter(function(file){ return file.type.startsWith('image/') })
+				if(!files.length){
+					return }
+
+				var token = latest = {}
+				var paths = files.map(function(file){
+					return webUtils ? webUtils.getPathForFile(file) : file.path })
+				if(paths.every(Boolean)){
+					return that.loadURLs(paths) }
+
+				// Don't let the browser request a local filename from the host.
+				// Keep the previous session intact until every file is readable.
+				var previous = that.images
+				Promise.all(files.map(function(file, i){
+					return paths[i] || new Promise(function(resolve, reject){
+						var reader = new FileReader()
+						reader.onload = function(){ resolve(reader.result) }
+						reader.onerror = reader.onabort = function(){
+							reject(reader.error || new Error('Cannot read ' + file.name)) }
+						reader.readAsDataURL(file) }) }))
+					.then(function(urls){
+						if(latest !== token || that.images !== previous){
+							return }
+						var session = that.dataFromURLs(files.map(function(file, i){
+							return paths[i] || file.name }))
+						session.images.keys().forEach(function(gid, i){
+							session.images[gid].path = urls[i] })
+						that.load(session) })
+					.catch(function(err){
+						console.error('Cannot open dropped images:', err) }) }
+
+			function handleDragOver(evt){
+				evt.stopPropagation()
+				evt.preventDefault()
 				evt.dataTransfer.dropEffect = 'copy' }
 
-			// handle drop events...
-			this.ribbons.viewer[0]
-				.addEventListener('dragover', handleDragOver, false);
-			this.ribbons.viewer[0]
-				.addEventListener('drop', handleDrop, false) }] ],
+			viewer.addEventListener('dragover', handleDragOver)
+			viewer.addEventListener('drop', handleDrop)
+			this.__stopDrop = function(){
+				latest = null
+				viewer.removeEventListener('dragover', handleDragOver)
+				viewer.removeEventListener('drop', handleDrop) } }],
+		['stop', function(){
+			this.__stopDrop && this.__stopDrop()
+			delete this.__stopDrop }],
+	],
 })
 
 

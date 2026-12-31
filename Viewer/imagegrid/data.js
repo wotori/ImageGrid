@@ -154,6 +154,15 @@ var DataClassPrototype = {
 		return new this().load(data) },
 }
 
+// Collections and crop stacks clone and serialize Data directly, without
+// passing through the top-level viewer actions in features/sort.
+var copySortState = function(source, target){
+	for(var key of ['sort_method', 'sort_order', 'sort_cache']){
+		if(source[key]){
+			target[key] = structuredClone(source[key]) } }
+	return target }
+
+
 var DataPrototype = {
 
 	get version(){ 
@@ -778,7 +787,7 @@ var DataPrototype = {
 
 	// Replace image gid...
 	//
-	// NOTE: if to exists then it will get overwritten.
+	// NOTE: do not overwrite an existing image gid.
 	replaceGID: function(from, to){
 		// ribbon...
 		if(from in this.ribbons){
@@ -798,24 +807,27 @@ var DataPrototype = {
 
 		// image...
 		} else {
-			from = this.getImage(from)
-			var i = this.getImageOrder(from)
-
-			var t = this.getImage(to)
-			
-			// do not override... (XXX)
-			if(t != -1 && t != null){
+			// A cropped or grouped image may have no visible ribbon slot.
+			// Look up its exact GID, not the current image or group cover.
+			if(!(from in this.order_index)){
+				from = this.getImage(from) }
+			var i = this.order_index[from]
+			if(i == null || to in this.order_index || to in this.ribbons){
 				return }
 			// order...
 			this.order[i] = to
 			// image lists...
 			this.eachImageList(
 				function(list){
-					list[i] != null
+					list[i] === from
 						&& (list[i] = to) })
-			// XXX EXPERIMENTAL: order_index
+			if(this.isGroup(from)){
+				this.groups[to] = this.groups[from]
+				delete this.groups[from] }
+			this.tags instanceof tags.Tags
+				&& this.tags.replaceValue(from, to)
 			delete this.order_index[from]
-			this.order_index[to] = i 
+			this.order_index[to] = i
 			// current...
 			if(from == this.current){
 				this.current = to } }
@@ -2572,14 +2584,12 @@ var DataPrototype = {
 	//
 	// If conflicts with merged data are present this will create:
 	// 	 .deconfliction = {
-	// 	 	<conflict-gid>: <new-fid>,
+	// 	 	<conflict-gid>: <new-gid>,
 	// 	 	...
 	// 	 }
 	//
 	// XXX add a 'gid' align mode... (???)
 	// 		...or should this be a .merge(..) action???
-	// XXX do we need to take care of gid conflicts between merged data sets???
-	// 		...now images with matching gids will simply be overwritten.
 	join: function(...args){
 		var align = typeof(args[0]) == typeof('str') 
 				|| args[0] == null ? 
@@ -2596,6 +2606,8 @@ var DataPrototype = {
 		var deconfliction = 'merge'
 
 		var base = this
+		var cur = base.current
+		delete base.deconfliction
 
 		args
 			.forEach(function(data){
@@ -2613,6 +2625,10 @@ var DataPrototype = {
 						base.deconfliction ??= {}
 						base.deconfliction[c] = n } }
 
+				// Join tags from this input's remapped copy, not its original.
+				if(base.tags instanceof tags.Tags && data.tags instanceof tags.Tags){
+					base.tags.join(data.tags) }
+
 				// calculate align offset...
 				// NOTE: negative d means we push data up while positive 
 				// 		pushes data down by number of ribbons...
@@ -2626,9 +2642,7 @@ var DataPrototype = {
 					var d = base.ribbon_order.length - data.ribbon_order.length }
 
 				// merge order...
-				// XXX need to take care of gid conflicts... (???)
 				base.order = base.order.concat(data.order)
-				base.order_index = base.order.toKeys()
 
 				// merge .ribbons and .ribbon_order...
 				// NOTE: this is a special case, so we do not handle it in 
@@ -2638,8 +2652,6 @@ var DataPrototype = {
 				var n_base = d > 0 ? 
 					base.getRibbonOrder('base') 
 					: data.getRibbonOrder('base')
-				var cur = base.current
-
 				var i = 0
 				var n_ribbons = {}
 				var n_ribbon_order = []
@@ -2678,7 +2690,6 @@ var DataPrototype = {
 				base.ribbon_order = n_ribbon_order
 				base.ribbons = n_ribbons
 				base.base = base.getRibbon(n_base)
-				base.current = cur
 
 				// merge other stuff...
 				data
@@ -2699,6 +2710,9 @@ var DataPrototype = {
 			.clear('duplicates')
 			.clear('empty')
 
+		// Only resolve focus once sparse ribbons match the combined order.
+		if(cur != null){
+			base.current = cur }
 		return base },
 
 	// Align data to ribbon...
@@ -2966,7 +2980,6 @@ var DataPrototype = {
 		//var res = new Data()
 		var res = new this.constructor()
 		res.base = this.base
-		res.current = this.current
 		res.order = this.order.slice()
 		res.ribbon_order = this.ribbon_order.slice()
 
@@ -2975,7 +2988,9 @@ var DataPrototype = {
 				&& (res[s] = {})
 			res[s][k] = this[s][k].slice() })
 
-		return res },
+		// The focus setter resolves the image against the copied order.
+		res.current = this.current
+		return copySortState(this, res) },
 
 	// Reset the state to empty...
 	//
@@ -3004,6 +3019,8 @@ var DataPrototype = {
 			: data
 		var version = data.version
 		data = formats.updateData(data, DATA_VERSION)
+		if(data.tags && this.tags instanceof tags.Tags){
+			this.tags.load(data.tags) }
 
 		// report version change...
 		delete this.version_updated
@@ -3051,6 +3068,10 @@ var DataPrototype = {
 				res[s] == null
 					&& (res[s] = {})
 				res[s][k] = lst.compact() })
+		copySortState(this, res)
+		if(this.sort_method == 'Manual'){
+			res.sort_order ??= {}
+			res.sort_order.Manual = this.order.slice() }
 		return res },
 	
 
@@ -3321,17 +3342,6 @@ var DataWithTagsPrototype = {
 			DataWithTags.prototype.crop, this, ...arguments)
 		crop.tags = this.tags
 		return crop },
-	join: function(...others){
-		//var res = DataWithTagsPrototype.__proto__.join.apply(this, arguments)
-		var res = object.parentCall(
-			DataWithTags.prototype.join, this, ...arguments)
-		// clear out the align mode...
-		!(others[0] instanceof Data)
-			&& others.shift()
-		res.tags.join(...others
-			.map(function(other){ 
-				return other.tags }))
-		return res },
 	// XXX should this account for crop???
 	// XXX test...
 	split: function(){
@@ -3358,13 +3368,6 @@ var DataWithTagsPrototype = {
 			DataWithTags.prototype.json, this, ...arguments)
 		json.tags = this.tags.json()
 		return json },
-	load: function(data, clean){
-		//var res = DataWithTagsPrototype.__proto__.load.apply(this, arguments)
-		var res = object.parentCall(
-			DataWithTags.prototype.load, this, ...arguments)
-		data.tags
-			&& res.tags.load(data.tags)
-		return res },
 }
 
 

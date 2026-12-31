@@ -69,21 +69,30 @@ function(base, ...others){
 		// deconflict...
 		// NOTE: .data.join(..) deconflicts data internally, we need to keep 
 		// 		the deconflicted GIDs in sync with .images...
-		if(base.data.deconfliction){
+		var changes = base.data.deconfliction
+		if(changes){
 			res.conflicts ??= []
-			res.conflicts[i] = base.data.deconfliction
-			for(var c in base.data.deconfliction ?? {}){
-				var n = base.data.deconfliction[c]
-				other.images.replaceGID(c, n) }
+			res.conflicts[i] = changes
 			delete base.data.deconfliction }
 		// merge images...
-		base.images.join(other.images) } 
+		base.images.join(other.images, changes, true) }
 	return res }
 
 
 
 //---------------------------------------------------------------------
 	
+// Avoid merging every sparse ribbon when the global edge is already visible.
+// Crops and collapsed groups may hide it, requiring a loaded-only lookup.
+var visibleEdge = function(data, edge){
+	var i = edge == 0 ? 0 : data.order.length - 1
+	for(var ribbon of data.ribbon_order){
+		var gid = data.ribbons[ribbon][i]
+		if(gid != null){
+			return gid } }
+	return data.getImage(edge, 'loaded') }
+
+
 // XXX split this into read and write actions...
 var BaseActions = 
 module.BaseActions = 
@@ -566,21 +575,20 @@ actions.Actions({
 
 		Shorthand for:
 			.focusImage(0)
-			.focusImage(0, 'global')
+			.focusImage(0, 'loaded')
 		`,
 		{mode: function(target){ 
 			return this.data.getImageOrder('ribbon', target) == 0 && 'disabled' }},
 		function(all){ 
-			this.focusImage(0, 
-				all == null ? 
-					'ribbon' 
-					: 'global') }],
+			all == null ?
+				this.focusImage(0, 'ribbon')
+				: this.focusImage(visibleEdge(this.data, 0)) }],
 	lastImage: ['Navigate/Last image in current ribbon',
 		core.doc`Focus last image...
 
 		Shorthand for:
 			.focusImage(-1)
-			.focusImage(-1, 'global')
+			.focusImage(-1, 'loaded')
 
 		NOTE: this is symmetrical to .firstImage(..) see docs for that.
 		`,
@@ -588,12 +596,9 @@ actions.Actions({
 			return this.data.getImageOrder('ribbon', target) 
 				== this.data.getImageOrder('ribbon', -1) && 'disabled' }},
 		function(all){ 
-			this.focusImage(-1, 
-				all == null ? 
-					'ribbon' 
-					: 'global') }],
-	// XXX these break if image at first/last position are not loaded (crop, group, ...)
-	// XXX do we actually need these???
+			all == null ?
+				this.focusImage(-1, 'ribbon')
+				: this.focusImage(visibleEdge(this.data, -1)) }],
 	firstGlobalImage: ['Navigate/First image globally',
 		core.doc`Get first image globally...
 
@@ -601,7 +606,7 @@ actions.Actions({
 			.firstImage('global')
 		`,
 		{mode: function(){ 
-			return this.data.getImageOrder() == 0 && 'disabled' }},
+			return this.current == visibleEdge(this.data, 0) && 'disabled' }},
 		function(){ this.firstImage(true) }],
 	lastGlobalImage: ['Navigate/Last image globally',
 		core.doc`Get last image globally...
@@ -612,7 +617,7 @@ actions.Actions({
 		NOTE: this symmetrical to .firstGlobalImage(..) see docs for that.
 		`,
 		{mode: function(){ 
-			return this.data.getImageOrder() == this.data.getImageOrder(-1) && 'disabled' }},
+			return this.current == visibleEdge(this.data, -1) && 'disabled' }},
 		function(){ this.lastImage(true) }],
 
 	// XXX skip unloaded images... (groups?)
@@ -793,7 +798,8 @@ core.ImageGridFeatures.Feature({
 
 				d.current = json.current || d.current
 
-				var img = images.Images(json.images)
+				// In Gen1, the image records lived inside the ribbon data.
+				var img = images.Images(json.images || d.images)
 
 				// handle base-path... 
 				// XXX do we actually need this???
@@ -824,24 +830,217 @@ core.ImageGridFeatures.Feature({
 //---------------------------------------------------------------------
 // Edit...
 
-// Generate an undo function for shift operations...
-//
-// NOTE: {undo: 'shiftImageDown'}, will not do here because we need to 
-// 		pass an argument to the shift action, as without an argument 
-// 		these actions will shift focus to a different image in the same 
-// 		ribbon...
-// 			.shiftImageDown(x)
-// 				shift image x without changing focus, i.e. the focused
-// 				image before the action will stay focused after.
-// 			.focusImage(x).shiftImageDown()
-// 				focus image x, then shift it down (current image default)
-// 				this will shift focus to .direction of current image.
-var undoShift = function(undo){
-	return function(a){ 
-		this[undo](a.args.length == 0 ? a.current : a.args[0]) }}
+// A vertical move can delete a ribbon when its last image leaves.
+// Keep the affected image IDs and the ribbon layout, not a copy of the index.
+// A crop has its own ribbon positions. Its journal must never replay
+// those positions on the parent view, even if the image IDs match.
+var editViews = new WeakMap()
+function inEditView(entry){
+	if(!editViews.has(entry)){
+		editViews.set(entry, new WeakRef(this.data)) }
+	return editViews.get(entry).deref() === this.data }
+
+// Reinsert missing rows next to their surviving neighbours, starting
+// at the destination. An imported row can sit on either side of it.
+function restoredRibbonOrder(data, entry, destination){
+	var layout = data.ribbon_order.slice()
+	var pivot = entry.ribbons.indexOf(destination)
+	if(pivot < 0){
+		// A move to a new row may have emptied its source as well.
+		var source = entry.sources[0][0]
+		pivot = entry.ribbons.indexOf(source)
+		if(!layout.includes(source)){
+			layout[layout.indexOf(destination)] = source } }
+	for(var step of [-1, 1]){
+		for(var i = pivot + step; i >= 0 && i < entry.ribbons.length; i += step){
+			var id = entry.ribbons[i]
+			if(!(id in data.ribbons)){
+				var anchor = layout.indexOf(entry.ribbons[i - step])
+				layout.splice(step < 0 ? anchor : anchor + 1, 0, id) } } }
+	return layout }
+
+var undoVerticalShift = {
+	nestedUndo: 'drop',
+	undoable: function(entry){
+		// The journal calls this again when undoing the action.
+		if(entry.sources){
+			return editViews.get(entry)?.deref() === this.data }
+		var data = this.data
+		var sources = new Map()
+		for(var gid of data.normalizeGIDs(entry.args[0] ?? entry.current)){
+			var ribbon = data.getRibbon(gid)
+			if(ribbon == null){
+				return false }
+			if(!sources.has(ribbon)){
+				sources.set(ribbon, []) }
+			sources.get(ribbon).push(gid) }
+		editViews.set(entry, new WeakRef(data))
+		entry.sources = [...sources]
+		entry.ribbons = data.ribbon_order.slice()
+		entry.base = data.base
+		return entry.sources.length > 0 },
+	undo: function(entry){
+		var data = this.data
+		var destination = data.getRibbon(entry.sources[0][1][0])
+		// Redo must target the same row even if an import later becomes
+		// the next row or the new top/bottom of the stack.
+		if(!entry.positions){
+			entry.destination = destination
+			entry.destinationIndex = data.ribbon_order.indexOf(destination)
+			entry.destinationBase = data.base }
+
+		var layout = restoredRibbonOrder(data, entry, destination)
+		for(var [ribbon, images] of entry.sources){
+			data.placeImage(images, ribbon, 'keep') }
+		for(var ribbon of entry.ribbons){
+			data.ribbons[ribbon] ??= [] }
+		data.ribbon_order = layout.filter(id => id in data.ribbons)
+		data.base = entry.base
+		this.shiftImage(entry.args[0] ?? entry.current)
+		this.reload && this.reload(true) },
+	replay: function(entry, run){
+		var data = this.data
+		if(!entry.destination || editViews.get(entry)?.deref() !== data){ return run() }
+		// Preserve IDs of newly created rows for later steps in a batch.
+		var original = new Set(entry.ribbons)
+		if(original.has(entry.destination) && data.ribbon_order.every(id => original.has(id))){
+			return run() }
+
+		// placeImage only uses the index when the move created a new row.
+		var images = entry.sources.flatMap(([, ids]) => ids)
+		data.placeImage(images, [entry.destination, entry.destinationIndex], 'keep')
+		data.base = entry.destinationBase
+		this.focusImage(entry.target)
+		this.shiftImage(entry.args[0] ?? entry.current)
+		this.journalPush(entry)
+		this.reload && this.reload(true) },
+}
 
 
-// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
+// A horizontal move skips images on other ribbons. Moving back one step
+// restores the visible sequence but can leave the global order changed.
+var shiftHorizontally = function(offset){
+	function canMove(data, target){
+		var images = data.normalizeGIDs(target ?? data.current)
+		return images.length > 1
+			|| (images[0] != null && data.getImage(images[0], offset) != null) }
+
+	// Saved offsets apply only to frames that existed at the time.
+	// Keep later imports in their slots, including in the flat order.
+	function imported(data, entry){
+		var before = new Set(entry.ribbons)
+		var extra = data.ribbon_order.filter(r => !before.has(r))
+		return extra.length && new Set(extra.flatMap(r => data.getImages(r))) }
+
+	function keepSlots(order, added, original){
+		var i = 0
+		return order.map(id => added.has(id) ? id : original[i++]) }
+
+	function restorePositions(order, positions){
+		var moved = []
+		for(var pair of positions){
+			var i = order.indexOf(pair[0])
+			if(i >= 0){
+				order.splice(i, 1)
+				moved.push(pair) } }
+		for(var [gid, position] of moved){
+			order.splice(position, 0, gid) } }
+
+	return [{
+		mode: offset < 0 ? 'prevImage' : 'nextImage',
+		undoable: function(entry){
+			if(entry.positions){
+				return undoVerticalShift.undoable.call(this, entry) }
+			if(!canMove(this.data, entry.args[0])
+					|| !undoVerticalShift.undoable.call(this, entry)){
+				return false }
+			var index = this.data.order_index
+			entry.positions = entry.sources
+				.flatMap(([, images]) => images.map(gid => [gid, index[gid]]))
+				.sort((a, b) => a[1] - b[1])
+			entry.sortMethod = this.data.sort_method
+			return true },
+		undo: function(entry){
+			var data = this.data
+			var order = data.order
+			var added = imported(data, entry)
+			var original = added ? order.filter(id => !added.has(id)) : order
+			restorePositions(original, entry.positions)
+			if(added){ data.order = keepSlots(order, added, original) }
+			data.updateImagePositions()
+			this.shiftImageOrder(entry.args[0] ?? entry.current)
+			this.data.sort_method = entry.sortMethod
+			undoVerticalShift.undo.call(this, entry) },
+		replay: function(entry, run){
+			var data = this.data
+			if(editViews.get(entry)?.deref() !== data){ return run() }
+			var added = imported(data, entry)
+			if(!added){ return run() }
+			var order = data.order.slice()
+			var length = this.journal.length
+			run()
+			// Replay records the same move again, now with the extra
+			// ribbons present. Retain its pre-import coordinate system.
+			var recorded = this.journal[length]
+			if(recorded?.action === entry.action){
+				recorded.ribbons = entry.ribbons
+				recorded.positions = entry.positions }
+			data.order = keepSlots(order, added, data.order.filter(id => !added.has(id)))
+			data.updateImagePositions()
+			this.reload && this.reload(true) },
+	}, function(target){
+		if(!canMove(this.data, target)){
+			return }
+		if(target == null){
+			this.direction = offset < 0 ? 'left' : 'right' }
+		this.data.shiftImage(target, offset, 'offset')
+		this.focusImage()
+		this.shiftImage(target)
+		this.shiftImageOrder(target) }] }
+
+
+// Record a stable ribbon ID, even when called with a numeric position.
+var shiftRibbonBy = function(offset, inverse){
+	return [{
+		mode: offset < 0 ? 'prevRibbon' : 'nextRibbon',
+		undoable: function(entry){
+			if(!inEditView.call(this, entry)){ return false }
+			if(entry.ribbon != null){ return true }
+			entry.ribbon = this.data.getRibbon(entry.args[0])
+			return entry.ribbon != null && this.data.getRibbon(entry.ribbon, offset) != null },
+		undo: function(entry){
+			this[inverse](entry.ribbon) },
+	}, function(target){
+		var ribbon = this.data.getRibbon(target)
+		if(ribbon != null && this.data.getRibbon(ribbon, offset) != null){
+			this.data.shiftRibbon(ribbon, offset, 'offset')
+			this.markChanged('data')
+			this.focusImage() } }] }
+
+
+// A repeated edge shortcut must neither advance focus nor consume undo.
+var shiftToEdge = function(edge){
+	function canMove(data, target){
+		var destination = data.getRibbon(edge)
+		return destination != null && data.normalizeGIDs(target ?? data.current)
+			.some(function(gid){
+				var source = gid != null && data.getRibbon(gid)
+				return !!source && source != destination }) }
+
+	return [{
+		...undoVerticalShift,
+		mode: function(target){
+			return !canMove(this.data, target) && 'disabled' },
+		undoable: function(entry){
+			return (entry.sources || canMove(this.data, entry.args[0]))
+				&& undoVerticalShift.undoable.call(this, entry) },
+	}, function(target){
+		if(!canMove(this.data, target)){
+			return }
+		var next = target == null && this.getNextFocused(this.current)
+		this.shiftImageTo(target ?? this.current, edge, 'vertical')
+		target == null && this.focusImage(next) }] }
+
 
 var BaseEditActions = 
 module.BaseEditActions = 
@@ -864,14 +1063,21 @@ actions.Actions({
 	// NOTE: for all of these, current/ribbon image is a default...
 
 	setBaseRibbon: ['Edit|Ribbon/Set base ribbon', {
-		journal: true,
-		getUndoState: function(state){ 
-			state.base = this.base },
-		undo: function(state){ 
-			this.setBaseRibbon(state.base) },
-		mode: function(target){ 
-			return this.current_ribbon == this.base && 'disabled' }},
-		function(target){ this.data.setBase(target) }],
+		undoable: function(entry){
+			if(!inEditView.call(this, entry)){ return false }
+			if(entry.base != null){ return true }
+			entry.base = this.base
+			var ribbon = this.data.getRibbon(entry.args[0])
+			return ribbon != null && ribbon != entry.base },
+		undo: function(entry){
+			this.setBaseRibbon(entry.base) },
+		mode: function(target){
+			return this.data.getRibbon(target) == this.base && 'disabled' }},
+		function(target){
+			var ribbon = this.data.getRibbon(target)
+			if(ribbon != null && ribbon != this.base){
+				this.data.setBase(ribbon)
+				this.markChanged('data') } }],
 
 	getNextFocused: ['- Image/',
 		function(target='current', set_direction=true){
@@ -906,7 +1112,7 @@ actions.Actions({
 	// XXX revise...
 	// XXX undo...
 	shiftImageTo: ['- Edit|Sort|Image/',
-		{undo: function(a){ this.shiftImageTo(a.args[1], a.args[0]) }},
+		{undoable: inEditView, undo: function(a){ this.shiftImageTo(a.args[1], a.args[0]) }},
 		function(target, to, mode){ 
 			this.data.shiftImage(target, to, mode) }],
 	
@@ -917,7 +1123,7 @@ actions.Actions({
 			will shift to the next or previous image in the current
 			ribbon depending on current direction.
 		`,
-		{undo: undoShift('shiftImageDown')},
+		undoVerticalShift,
 		function(target){ 
 			// by default we need to focus another image in the same ribbon...
 			if(target == null){
@@ -935,7 +1141,7 @@ actions.Actions({
 			will shift to the next or previous image in the current
 			ribbon depending on current direction.
 		`,
-		{undo: undoShift('shiftImageUp')},
+		undoVerticalShift,
 		function(target){ 
 			// by default we need to focus another image in the same ribbon...
 			if(target == null){
@@ -946,62 +1152,24 @@ actions.Actions({
 			// if a specific target is given, just shift it...
 			} else {
 				this.data.shiftImageDown(target) } }],
-	// NOTE: we do not need undo here because it will be handled by 
-	// 		corresponding normal shift operations...
-	// XXX .undoLast(..) on these for some reason skips...
-	// 		...e.g. two shifts are undone with three calls to .undoLast()...
 	shiftImageUpNewRibbon: ['Edit|Image/Shift image up to a new empty ribbon',
-		{journal: true},
+		undoVerticalShift,
 		function(target){
 			this.data.newRibbon(target)
 			this.shiftImageUp(target) }],
 	shiftImageDownNewRibbon: ['Edit|Image/Shift image down to a new empty ribbon',
-		{journal: true},
+		undoVerticalShift,
 		function(target){
 			this.data.newRibbon(target, 'below')
 			this.shiftImageDown(target) }],
-	shiftImageLeft: ['Edit|Sort|Image/Shift image left', {
-		undo: undoShift('shiftImageRight'),
-		mode: 'prevImage'}, 
-		function(target){ 
-			if(target == null){
-				this.direction = 'left' }
-			this.data.shiftImageLeft(target) 
-			this.focusImage() }],
-	shiftImageRight: ['Edit|Sort|Image/Shift image right', {
-		undo: undoShift('shiftImageLeft'),
-		mode: 'nextImage'}, 
-		function(target){ 
-			if(target == null){
-				this.direction = 'right' }
-			this.data.shiftImageRight(target) 
-			this.focusImage() }],
-	// XXX these are effectively identical...
-	// XXX when shifting the first image in ribbon alignment is a bit off...
-	// XXX add undo...
-	// XXX BUG: after move the wrong image is centered...
-	// XXX BUG: sometimes inconsistent state after...
-	// XXX ASAP: add animation...
+	shiftImageLeft: ['Edit|Sort|Image/Shift image left',
+		...shiftHorizontally(-1)],
+	shiftImageRight: ['Edit|Sort|Image/Shift image right',
+		...shiftHorizontally(1)],
 	shiftImageToTop: ['Edit|Image/Shift image to top ribbon',
-		function(target){
-			console.warn('shiftImageToTop(..)/shiftImageToBottom(..): need proper undo.')
-			if(target == null){
-				var cur = this.current
-				var next = this.getNextFocused(cur)
-				this.data.shiftImage(cur, 0, 'vertical')
-				this.focusImage(next) 
-			} else {
-				this.data.shiftImage(target, 0, 'vertical') } }],
+		...shiftToEdge(0)],
 	shiftImageToBottom: ['Edit|Image/Shift image to bottom ribbon',
-		function(target){
-			console.warn('shiftImageToTop(..)/shiftImageToBottom(..): need proper undo.')
-			if(target == null){
-				var cur = this.current
-				var next = this.getNextFocused(cur)
-				this.data.shiftImage(cur, -1, 'vertical')
-				this.focusImage(next) 
-			} else {
-				this.data.shiftImage(target, 0, 'vertical') } }],
+		...shiftToEdge(-1)],
 		/*
 		shiftImageToBase: ['Edit|Image/Shift image to base robbon',
 			function(){}],
@@ -1011,30 +1179,20 @@ actions.Actions({
 			function(){}],
 		//*/
 
-	shiftRibbonUp: ['Ribbon|Edit|Sort/Shift ribbon up', {
-		undo: undoShift('shiftRibbonDown'),
-		mode: 'prevRibbon'}, 
-		function(target){ 
-			this.data.shiftRibbonUp(target) 
-			// XXX is this the right way to go/???
-			this.focusImage() }],
-	shiftRibbonDown: ['Ribbon|Edit|Sort/Shift ribbon down', {
-		undo: undoShift('shiftRibbonUp'),
-		mode: 'nextRibbon'}, 
-		function(target){ 
-			this.data.shiftRibbonDown(target)
-			// XXX is this the right way to go/???
-			this.focusImage() }],
+	shiftRibbonUp: ['Ribbon|Edit|Sort/Shift ribbon up',
+		...shiftRibbonBy(-1, 'shiftRibbonDown')],
+	shiftRibbonDown: ['Ribbon|Edit|Sort/Shift ribbon down',
+		...shiftRibbonBy(1, 'shiftRibbonUp')],
 
 	// these operate on the current image...
 	travelImageUp: ['Edit|Image/Travel with the current image up (Shift up and keep focus)',
-		{undo: undoShift('travelImageDown')},
+		undoVerticalShift,
 		function(target){
 			target = target || this.current
 			this.shiftImageUp(target)
 			this.focusImage(target) }],
 	travelImageDown: ['Edit|Image/Travel with the current image down (Shift down and keep focus)',
-		{undo: undoShift('travelImageUp')},
+		undoVerticalShift,
 		function(target){
 			target = target || this.current
 			this.shiftImageDown(target)
@@ -1042,10 +1200,10 @@ actions.Actions({
 
 	
 	reverseImages: ['Edit|Sort/Reverse image order',
-		{undo: 'reverseImages'},
+		{undoable: inEditView, undo: 'reverseImages'},
 		function(){ this.data.reverseImages() }],
 	reverseRibbons: ['Ribbon|Edit|Sort/Reverse ribbon order',
-		{undo: 'reverseRibbons'},
+		{undoable: inEditView, undo: 'reverseRibbons'},
 		function(){ this.data.reverseRibbons() }],
 
 	// complex operations...
@@ -1208,19 +1366,9 @@ core.ImageGridFeatures.Feature({
 			'shiftImageTo',
 			'shiftImageUp',
 			'shiftImageDown',
-			'shiftImageLeft',
-			'shiftImageRight',
-			'shiftImageToTop',
-			'shiftImageToBottom',
 			'shiftImageToBase',
 		], 
 			function(){ this.shiftImage.apply(this, [].slice(arguments, 1))}],
-		// horizontal shifting...
-		[[
-			'shiftImageLeft',
-			'shiftImageRight',
-		], 
-			function(){ this.shiftImageOrder.apply(this, [].slice(arguments, 1))}],
 		['shiftImageTo.pre',
 			function(a){
 				var i = this.data.getImageOrder(a)
@@ -1245,13 +1393,8 @@ core.ImageGridFeatures.Feature({
 		[[
 			//'load',
 
-			'setBaseRibbon',
-
 			// NOTE: this takes care of the shiftImage* actions...
 			'shiftImage',
-
-			'shiftRibbonUp',
-			'shiftRibbonDown',
 
 			'reverseImages',
 			'reverseRibbons',
@@ -1491,7 +1634,8 @@ module.CropActions = actions.Actions({
 		NOTE: this is an in-place operation, to make a crop in a new 
 			instance use .clone().crop(..)
 		`,
-		{undo: 'uncrop'},
+		{undo: 'uncrop',
+			getUndoState: inEditView},
 		function(list, flatten){ 
 			list = list || this.data.getImages()
 			// gid list attr...
@@ -1527,6 +1671,7 @@ module.CropActions = actions.Actions({
 			if(this.crop_stack == null){
 				return }
 
+			var views = this.crop_stack.concat([this.data])
 			// uncrop all...
 			if(level == 'all'){
 				this.data = this.crop_stack[0]
@@ -1534,6 +1679,14 @@ module.CropActions = actions.Actions({
 			// get the element at level and drop the tail...
 			} else {
 				this.data = this.crop_stack.splice(-level, this.crop_stack.length)[0] }
+
+			// Drop closed crops and their moves from both stacks. Otherwise
+			// Redo can replay a crop's move against the parent sequence.
+			var discarded = new Set(views.slice(this.crop_stack.length + 1))
+			for(var key of ['journal', 'rjournal']){
+				if(this[key]?.length){
+					this[key] = this[key].filter(entry =>
+						!discarded.has(editViews.get(entry)?.deref())) } }
 
 			// by default set the current from the crop...
 			!restore_current
@@ -1703,6 +1856,7 @@ module.CropActions = actions.Actions({
 				a = a instanceof Array ? a : [a]
 				d.args[0] = a.filter(function(g){
 					return !this.data.getImage(g, 'loaded') }.bind(this)) },
+			undoable: inEditView,
 			undo: 'removeFromCrop',
 		},
 		function(gids, ribbon, reference, mode){
@@ -1731,6 +1885,7 @@ module.CropActions = actions.Actions({
 		`,
 		{
 			mode: 'uncrop',
+			undoable: inEditView,
 			getUndoState: function(d){
 				d.placements = this.data.getImagePositions(d.args[0]) },
 			undo: function(d){ 
