@@ -8,6 +8,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+imagegrid-media = { path = "../media" }
 imagegrid-core = { path = "../core", features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true

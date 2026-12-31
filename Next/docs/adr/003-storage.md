@@ -68,3 +68,35 @@ and revision commit together before acknowledgement. Schema migrations must pres
 the typed JSON stored in the history and receipts or explicitly convert it. A client
 checks the pending project, selection, operation ID and revision before accepting an
 acknowledgement. Navigation changes the saved view without advancing the edit revision.
+
+## K08 · Ordered import
+
+[Schema 5](../../crates/storage/migrations/005_import.sql) stores receipts, source labels,
+dimensions and transcript text. Choose files explicitly or a directory containing only
+input material. A folder walk is depth-first in sorted native path order. Links, repeated
+paths, hidden children, project directories and common build folders are skipped.
+A JSON file in a chosen directory must be a transcript. Invalid files reject the batch.
+File copies may still be visible in the unreferenced inventory after that rejection.
+
+See the [UTF-8 example](../../tests/fixtures/transcript/demo.json). A transcript needs a
+source label, positive durationMs and nonempty items. Each item needs a short unique ID,
+title, text and a half-open interval in integer milliseconds within the source.
+Overlapping intervals are allowed. Line and column identify parse errors. Item numbers
+in validation messages start at one. Store the transcript itself as the original.
+The source label does not cause a referenced media file to be opened or downloaded.
+
+A source key hashes its canonical local path bytes and its content digest. No absolute
+path is written to the import tables. Reimporting unchanged material at that path skips
+it even under a new operation ID. A move, a second copy, or changed bytes make a new
+source. Existing item IDs, placements, focus and undo stacks survive. On ID collisions
+use the returned ID. Retry an operation with the same ordered set of readable sources
+to retrieve its original report. A different set conflicts. New cards are appended
+in material for every selection, including those created before the first import.
+
+Limits per batch are 100,000 directory entries, 64 levels, 100,000 cards and 32 MiB
+of transcripts with at most 8 MiB each. JPEG and PNG have a strict end marker, 64 MiB
+input, 16,384 pixels per side, 40 million pixels and a 256 MiB decoder allocation
+budget. The shared decoder checks output size before decoding. The caller stops waiting
+after ten seconds. An overdue thread keeps one of four slots until it exits. This is
+a wait limit, not process isolation or a hard limit on total memory. Filesystem reads
+are synchronous. Use stable local inputs during import.

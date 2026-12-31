@@ -56,6 +56,7 @@ pub fn run(args: &[OsString]) -> ExitCode {
                 Error::InvalidInput(message) => eprintln!("{message}"),
                 Error::DamagedBlob => eprintln!("Original failed verification."),
                 Error::CommandConflict => eprintln!("Conflicting command ID."),
+                Error::Import(issues) => eprintln!("Import failed ({issues:?})."),
                 Error::Missing => eprintln!("Unknown ID."),
                 Error::InvalidProject => {
                     eprintln!("Expected a valid ImageGrid Next project and nonempty ID.")

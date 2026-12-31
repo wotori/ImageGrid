@@ -1,0 +1,261 @@
+//! An ordered batch becomes visible in one SQLite commit. Files may precede
+//! the transaction and are discoverable via the unreferenced object inventory.
+mod input;
+mod plan;
+pub use plan::Plan;
+
+use crate::{
+    blobs::{self, Blob},
+    project::{Error, Project, advance, metadata},
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Serialize)]
+pub struct Problem {
+    pub file: String,
+    pub message: String,
+}
+impl Problem {
+    fn new(path: &Path, message: impl Into<String>) -> Self {
+        Self {
+            file: path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            message: message.into(),
+        }
+    }
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Report {
+    pub operation: String,
+    pub revision: u64,
+    pub added: Vec<String>,
+    pub skipped_files: usize,
+    pub replayed: bool,
+}
+struct Card {
+    id: Option<String>,
+    title: String,
+    text: Option<String>,
+    range: Option<(i64, i64)>,
+}
+struct Content {
+    label: String,
+    duration: Option<i64>,
+    size: Option<(u32, u32)>,
+    cards: Vec<Card>,
+}
+struct Prepared {
+    source: String,
+    name: String,
+    blob: Blob,
+    content: Content,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ItemInfo {
+    pub id: String,
+    pub source: String,
+    pub label: String,
+    pub title: String,
+    pub text: Option<String>,
+    pub start_ms: Option<i64>,
+    pub end_ms: Option<i64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+impl Project {
+    /// Source order is append-only. A later selection never changes this order.
+    pub fn items(&self) -> Result<Vec<ItemInfo>, Error> {
+        let mut stmt = self.db.prepare(
+            "SELECT i.id,i.source_id,s.label,d.title,d.body,i.start_ms,i.end_ms,s.width,s.height
+          FROM sequence_items q JOIN items i ON i.id=q.item_id
+          JOIN item_details d ON d.item_id=i.id JOIN imported_sources s ON s.source_id=i.source_id
+          WHERE q.sequence_id='main' ORDER BY q.ordinal",
+        )?;
+        Ok(stmt
+            .query_map([], |r| {
+                Ok(ItemInfo {
+                    id: r.get(0)?,
+                    source: r.get(1)?,
+                    label: r.get(2)?,
+                    title: r.get(3)?,
+                    text: r.get(4)?,
+                    start_ms: r.get(5)?,
+                    end_ms: r.get(6)?,
+                    width: r.get(7)?,
+                    height: r.get(8)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn import(&mut self, operation: &str, paths: &[PathBuf]) -> Result<Report, Error> {
+        self.writable()?;
+        if operation.trim().is_empty() {
+            return Err(Error::InvalidInput("Import ID is required".into()));
+        }
+        let plan = Plan::scan(paths)?;
+        let mut prepared = Vec::new();
+        let mut issues = Vec::new();
+        let mut remaining = 32 * 1024 * 1024;
+        let mut fingerprint = Sha256::new();
+        let mut total = 0;
+        for path in plan.files {
+            let (bytes, content) = match input::parse(&path, &mut remaining) {
+                Ok(input) => input,
+                Err(problem) => {
+                    issues.push(Problem::new(&path, problem));
+                    continue;
+                }
+            };
+            total += content.cards.len();
+            if total > 100_000 {
+                return Err(Error::InvalidInput("Batch exceeds 100000 items".into()));
+            }
+            let blob = self.publish(bytes.as_ref())?;
+            // Use an opaque origin key. Two files with identical bytes are two
+            // sources. A changed file produces new cards without rewriting decisions.
+            let mut hash = Sha256::new();
+            hash.update(path.as_os_str().as_encoded_bytes());
+            hash.update(blob.digest.as_bytes());
+            let source = blobs::hex(&hash.finalize());
+            fingerprint.update(source.as_bytes());
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            prepared.push(Prepared {
+                source,
+                name,
+                blob,
+                content,
+            });
+        }
+        if !issues.is_empty() {
+            return Err(Error::Import(issues));
+        }
+        let fingerprint = blobs::hex(&fingerprint.finalize());
+        let tx = self.write_tx()?;
+        let existing: Option<(String, Vec<u8>)> = tx
+            .query_row(
+                "SELECT fingerprint,report FROM imports WHERE operation_id=?1",
+                [operation],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((key, receipt)) = existing {
+            if key != fingerprint {
+                return Err(Error::CommandConflict);
+            }
+            let mut report: Report =
+                serde_json::from_slice(&receipt).map_err(|_| Error::InvalidProject)?;
+            if report.operation != operation || report.revision > metadata(&tx)?.revision {
+                return Err(Error::InvalidProject);
+            }
+            report.replayed = true;
+            return Ok(report);
+        }
+        let mut report = Report {
+            operation: operation.into(),
+            added: Vec::new(),
+            revision: metadata(&tx)?.revision,
+            skipped_files: plan.skipped,
+            replayed: false,
+        };
+        let mut ordinal: i64 = tx.query_row(
+            "SELECT coalesce(max(ordinal),-1) FROM sequence_items WHERE sequence_id='main'",
+            [],
+            |r| r.get(0),
+        )?;
+        for file in prepared {
+            let digest:Option<String>=tx.query_row("SELECT digest FROM originals JOIN imported_sources USING(source_id) WHERE source_id=?1",[&file.source],|r|r.get(0)).optional()?;
+            if let Some(digest) = digest {
+                if digest != file.blob.digest {
+                    return Err(Error::InvalidProject);
+                }
+                report.skipped_files += 1;
+                continue;
+            }
+            append(&tx, file, &mut report, &mut ordinal)?;
+        }
+        if !report.added.is_empty() {
+            report.revision = advance(&tx)?;
+        }
+        let data = serde_json::to_vec(&report).map_err(|_| Error::InvalidProject)?;
+        tx.execute(
+            "INSERT INTO imports VALUES(?1,?2,?3)",
+            params![operation, fingerprint, data],
+        )?;
+        tx.commit()?;
+        Ok(report)
+    }
+}
+
+fn append(
+    db: &Connection,
+    file: Prepared,
+    report: &mut Report,
+    ordinal: &mut i64,
+) -> Result<(), Error> {
+    let Prepared {
+        source,
+        name,
+        blob,
+        content,
+    } = file;
+    db.execute(
+        "INSERT INTO sources VALUES(?1,?2)",
+        params![source, content.duration],
+    )?;
+    blobs::register(db, &source, &name, &blob)?;
+    db.execute(
+        "INSERT INTO imported_sources VALUES(?1,?2,?3,?4,?5)",
+        params![
+            source,
+            report.operation,
+            content.label,
+            content.size.map(|s| s.0),
+            content.size.map(|s| s.1)
+        ],
+    )?;
+    for (index, card) in content.cards.into_iter().enumerate() {
+        let mut id = card.id.unwrap_or_else(|| format!("photo-{source}"));
+        let mut exists = db.prepare("SELECT 1 FROM items WHERE id=?1")?;
+        if exists.exists([&id])? {
+            id = format!("{source}-{index}");
+            let mut n = 0;
+            while exists.exists([&id])? {
+                n += 1;
+                id = format!("{source}-{index}-{n}");
+            }
+        }
+        *ordinal = ordinal.checked_add(1).ok_or(Error::InvalidProject)?;
+        db.execute(
+            "INSERT INTO items VALUES(?1,?2,?3,?4)",
+            params![id, source, card.range.map(|r| r.0), card.range.map(|r| r.1)],
+        )?;
+        db.execute(
+            "INSERT INTO item_details VALUES(?1,?2,?3)",
+            params![id, card.title, card.text],
+        )?;
+        db.execute(
+            "INSERT INTO sequence_items VALUES('main',?1,?2)",
+            params![id, *ordinal],
+        )?;
+        db.execute("INSERT INTO placements SELECT id,'main',?1,'material' FROM selections WHERE sequence_id='main'",[&id])?;
+        db.execute(
+            "UPDATE selections SET focus_id=?1 WHERE sequence_id='main' AND focus_id IS NULL",
+            [&id],
+        )?;
+        report.added.push(id);
+    }
+    Ok(())
+}

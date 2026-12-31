@@ -93,6 +93,8 @@ def verify():
         files = expected["files"]
         images = {v for k, v in files.items() if k.startswith("posters/")}
         same_names = {v for k, v in files.items() if k.endswith("/Один кадр % #.png")}
+        if (first / "transcript/demo.json").read_bytes() != (HERE / "transcript/demo.json").read_bytes():
+            raise SystemExit("CLI transcript fixture no longer matches S1")
         cuts = json.loads((first / "transcript/demo.json").read_text(encoding="utf-8"))
         if len(images) != 12 or len(cuts["items"]) != 12 or len(same_names) != 2:
             raise SystemExit("Incomplete S1 fixtures")

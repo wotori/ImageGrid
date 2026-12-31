@@ -31,6 +31,10 @@ const MIGRATIONS: &[(&str, &[&str])] = &[
         include_str!("../migrations/004_session.sql"),
         &["annotations", "active_view"],
     ),
+    (
+        include_str!("../migrations/005_import.sql"),
+        &["imports", "imported_sources", "item_details"],
+    ),
 ];
 pub const SCHEMA: i64 = MIGRATIONS.len() as i64;
 
@@ -50,6 +54,7 @@ pub enum Error {
     UnsafePath,
     DamagedBlob,
     CommandConflict,
+    Import(Vec<crate::import::Problem>),
     InvalidInput(String),
     Missing,
     ReadOnly,
