@@ -39,3 +39,18 @@ advance in the same transaction. On failure, retain the previous schema and the 
 file. A collision stops the upgrade. Preserve and inspect any existing recovery file in a
 separate directory before retrying. Never overwrite the original with an unverified copy.
 A failed initial creation can leave a new, incomplete directory. It is never reused implicitly.
+
+## K06 · Original files
+
+[Schema 3](../../crates/storage/migrations/003_originals.sql) separates logical sources
+from SHA-256 objects. The local filesystem must support hard links. Each copy is streamed
+into an exclusive file, flushed, read back and linked to its final digest name without
+replacement. Existing content is rechecked before reuse. An original is opened by
+source ID and verified on read. Display names never become object paths.
+
+Only a verified file can be registered in a transaction. The database and filesystem
+have separate durability boundaries. A failure can leave an incoming file or an
+unregistered digest. The read-only inventory reports these without deleting them.
+A concurrent import can still be using a reported file. Never delete on this signal.
+Directory entries are synced on Unix. This protocol does not protect against a
+malicious process with write access to the project, physical media loss or faulty disks.

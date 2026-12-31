@@ -26,7 +26,10 @@ fn separate_processes_observe_metadata_and_fail_closed_on_stale_edits() {
     assert!(changed.status.success());
     assert_eq!(
         String::from_utf8_lossy(&changed.stdout).trim(),
-        "id=\"city\" title=\"Город на плёнке\" revision=1 schema=2"
+        format!(
+            "id=\"city\" title=\"Город на плёнке\" revision=1 schema={}",
+            imagegrid_storage::project::SCHEMA
+        )
     );
     let stale = cli("rename", &root, &["0", "discard"]);
     assert_eq!(stale.status.code(), Some(3));

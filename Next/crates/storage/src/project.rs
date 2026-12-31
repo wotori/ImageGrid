@@ -1,4 +1,5 @@
 //! One local directory per project, with explicit creation and read-only access.
+use cap_std::fs::Dir;
 use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use std::fs::{self, File};
@@ -6,10 +7,28 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const DATABASE: &str = "project.sqlite3";
-pub const SCHEMA: i64 = 2;
 const APPLICATION_ID: i64 = 0x49474E58;
-const INIT: &str = include_str!("../migrations/001_project.sql");
-const SELECTIONS: &str = include_str!("../migrations/002_selections.sql");
+const MIGRATIONS: &[(&str, &[&str])] = &[
+    (
+        include_str!("../migrations/001_project.sql"),
+        &["project", "sources", "items", "sequences", "sequence_items"],
+    ),
+    (
+        include_str!("../migrations/002_selections.sql"),
+        &[
+            "selections",
+            "ribbons",
+            "placements",
+            "command_receipts",
+            "selection_history",
+        ],
+    ),
+    (
+        include_str!("../migrations/003_originals.sql"),
+        &["blobs", "originals"],
+    ),
+];
+pub const SCHEMA: i64 = MIGRATIONS.len() as i64;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Access {
@@ -25,6 +44,9 @@ pub enum Error {
     UnsupportedSchema(i64),
     InvalidBackup,
     UnsafePath,
+    DamagedBlob,
+    InvalidInput(String),
+    Missing,
     ReadOnly,
     Conflict { current: u64 },
     RevisionExhausted,
@@ -51,7 +73,8 @@ pub struct Metadata {
 
 #[derive(Debug)]
 pub struct Project {
-    db: Connection,
+    pub(crate) db: Connection,
+    pub(crate) root: Dir,
     access: Access,
     backup: Option<PathBuf>,
 }
@@ -84,7 +107,7 @@ fn connect(path: &Path, access: Access) -> Result<Connection, Error> {
     Ok(db)
 }
 
-fn metadata(db: &Connection) -> Result<Metadata, Error> {
+pub(crate) fn metadata(db: &Connection) -> Result<Metadata, Error> {
     let app: i64 = db.query_row("PRAGMA application_id", [], |row| row.get(0))?;
     if app != APPLICATION_ID {
         return Err(Error::InvalidProject);
@@ -111,21 +134,32 @@ fn metadata(db: &Connection) -> Result<Metadata, Error> {
 
 fn inspect(db: &Connection) -> Result<Metadata, Error> {
     let data = metadata(db)?;
-    let required = ["project", "sources", "items", "sequences", "sequence_items"];
-    let v2 = [
-        "selections",
-        "ribbons",
-        "placements",
-        "command_receipts",
-        "selection_history",
-    ];
-    let extra: &[&str] = if data.schema == 2 { &v2 } else { &[] };
-    for table in required.iter().chain(extra) {
-        if !db.table_exists(Some("main"), *table)? {
-            return Err(Error::InvalidProject);
+    for (_, tables) in &MIGRATIONS[..data.schema as usize] {
+        for table in *tables {
+            if !db.table_exists(Some("main"), *table)? {
+                return Err(Error::InvalidProject);
+            }
         }
     }
     Ok(data)
+}
+
+fn migrate(db: &Connection, from: i64) -> Result<(), Error> {
+    for (sql, _) in &MIGRATIONS[from as usize..] {
+        db.execute_batch(sql)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn advance(db: &Connection) -> Result<u64, Error> {
+    if db.execute(
+        "UPDATE project SET revision=revision+1 WHERE singleton=1 AND revision<9007199254740991",
+        [],
+    )? != 1
+    {
+        return Err(Error::RevisionExhausted);
+    }
+    Ok(metadata(db)?.revision)
 }
 
 fn verify(db: &Connection) -> Result<(), Error> {
@@ -167,18 +201,22 @@ impl Project {
         }
         fs::create_dir(root)?;
         let path = fs::canonicalize(root)?.join(DATABASE);
+        let root = Dir::open_ambient_dir(
+            path.parent().ok_or(Error::UnsafePath)?,
+            cap_std::ambient_authority(),
+        )?;
         File::create_new(&path)?;
         let mut db = connect(&path, Access::ReadWrite)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute_batch(INIT)?;
+        migrate(&tx, 0)?;
         tx.execute(
             "INSERT INTO project (singleton,id,title,revision) VALUES(1,?1,?2,0)",
             params![id, title],
         )?;
-        tx.execute_batch(SELECTIONS)?;
         verify(&tx)?;
         tx.commit()?;
         Ok(Self {
+            root,
             db,
             access: Access::ReadWrite,
             backup: None,
@@ -190,11 +228,16 @@ impl Project {
             return Err(Error::UnsafePath);
         }
         let path = fs::canonicalize(root)?.join(DATABASE);
+        let root = Dir::open_ambient_dir(
+            path.parent().ok_or(Error::UnsafePath)?,
+            cap_std::ambient_authority(),
+        )?;
         // Probe through a read-only handle first, including on an upgrade request.
         let probe = connect(&path, Access::ReadOnly)?;
         inspect(&probe)?;
         if access == Access::ReadOnly {
             return Ok(Self {
+                root,
                 db: probe,
                 access,
                 backup: None,
@@ -206,9 +249,9 @@ impl Project {
         if inspect(&db)?.schema < SCHEMA {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let before = metadata(&tx)?;
-            if before.schema == 1 {
+            if before.schema < SCHEMA {
                 copy = Some(backup(&path, &before)?);
-                tx.execute_batch(SELECTIONS)?;
+                migrate(&tx, before.schema)?;
                 verify(&tx)?;
                 if inspect(&tx)?.schema != SCHEMA {
                     return Err(Error::InvalidProject);
@@ -217,10 +260,29 @@ impl Project {
             tx.commit()?;
         }
         Ok(Self {
+            root,
             db,
             access,
             backup: copy,
         })
+    }
+
+    pub(crate) fn writable(&self) -> Result<(), Error> {
+        if self.access == Access::ReadOnly {
+            return Err(Error::ReadOnly);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn write_tx(&mut self) -> Result<rusqlite::Transaction<'_>, Error> {
+        self.writable()?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if metadata(&tx)?.schema != SCHEMA {
+            return Err(Error::InvalidProject);
+        }
+        Ok(tx)
     }
 
     pub fn metadata(&self) -> Result<Metadata, Error> {
