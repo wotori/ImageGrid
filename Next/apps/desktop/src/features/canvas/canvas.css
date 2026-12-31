@@ -114,7 +114,26 @@ dialog.ig-canvas[open] {
 	grid-column: span 2;
 	color: var(--muted);
 }
+.cv-ghost {
+	position: fixed;
+	top: 12px;
+	left: 12px;
+	max-width: 180px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	padding: 7px 12px;
+	border: 1px solid var(--accent);
+	background: #29201df5;
+	color: #ffd2b6;
+	border-radius: 7px;
+	z-index: 5;
+	pointer-events: none;
+}
 .cv-grid button {
+	touch-action: pan-y;
+	user-select: none;
+	-webkit-user-select: none;
 	display: block;
 	padding: 0;
 	overflow: hidden;

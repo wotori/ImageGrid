@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointer } from 'react'
 import { type View, names, ribbons } from '../../bridge/client'
 import { api, message } from '../../studio/model'
 import { Thumbnail } from '../../import/Thumbnail'
@@ -8,12 +8,38 @@ import { limit, sameLayout, type Scene, type Piece, type Photo } from './model'
 import './canvas.css'
 
 const pageSize = 24
-const dragType = 'application/x-imagegrid-card'
 type Props = { view: View; finish: (item?: string, revision?: number) => void }
 export function Canvas({ view, finish }: Props) {
 	const ref = useRef<HTMLDialogElement>(null)
 	const surface = useRef<HTMLCanvasElement>(null)
 	const board = useRef<Board | null>(null)
+	// Use pointer capture for internal moves. The desktop host also handles
+	// native file drops and can intercept an HTML drag before it reaches us.
+	const ghost = useRef<HTMLDivElement>(null)
+	const dragging = useRef<{ pointer: number; x: number; y: number } | null>(null)
+	const suppressClick = useRef(false)
+	function cancelDrag() {
+		dragging.current = null
+		if (ghost.current) ghost.current.hidden = true
+	}
+	function drag(e: ReactPointer<HTMLButtonElement>, photo: Photo, end = false) {
+		const d = dragging.current,
+			tag = ghost.current
+		if (!d || d.pointer !== e.pointerId || !tag) return
+		const x = e.clientX,
+			y = e.clientY
+		if (Math.hypot(x - d.x, y - d.y) > 5) suppressClick.current = true
+		if (suppressClick.current) {
+			tag.textContent = photo.title
+			tag.style.transform = 'translate(' + x + 'px,' + y + 'px)'
+			tag.hidden = false
+			if (end && document.elementFromPoint(x, y) === surface.current && board.current) {
+				board.current.add([photo], board.current.point(e))
+				surface.current?.focus({ preventScroll: true })
+			}
+		}
+		if (end) cancelDrag()
+	}
 	const [state, setState] = useState<Update>()
 	const [focused, setFocused] = useState<Photo>()
 	const [page, setPage] = useState<Photo[]>([])
@@ -121,6 +147,14 @@ export function Canvas({ view, finish }: Props) {
 				e.target instanceof HTMLTextAreaElement
 			)
 				return
+			if (dragging.current) {
+				if (e.key === 'Escape') {
+					suppressClick.current = true
+					cancelDrag()
+				}
+				e.preventDefault()
+				return
+			}
 			if (e.code === 'Space' && e.target instanceof HTMLButtonElement) {
 				board.current?.keydown(e)
 				return
@@ -128,9 +162,11 @@ export function Canvas({ view, finish }: Props) {
 			if (board.current?.keydown(e)) e.preventDefault()
 		}
 		const release = (e: KeyboardEvent) => board.current?.keyup(e)
+		window.addEventListener('blur', cancelDrag)
 		window.addEventListener('keydown', press)
 		window.addEventListener('keyup', release)
 		return () => {
+			window.removeEventListener('blur', cancelDrag)
 			window.removeEventListener('keydown', press)
 			window.removeEventListener('keyup', release)
 		}
@@ -160,6 +196,7 @@ export function Canvas({ view, finish }: Props) {
 				leave()
 			}}
 		>
+			<div ref={ghost} className="cv-ghost" hidden aria-hidden="true" />
 			<div className="cv-top">
 				<button onClick={() => leave()} disabled={saving}>
 					← К лентам
@@ -251,16 +288,30 @@ export function Canvas({ view, finish }: Props) {
 						<div className="cv-grid">
 							{photos.map((p) => (
 								<button
-									draggable={true}
+									draggable={false}
 									key={p.item}
 									aria-label={'На холст · ' + p.title}
 									disabled={!state || (full && !placed.has(p.item))}
 									title={p.title}
-									onDragStart={(e) => {
-										e.dataTransfer.effectAllowed = 'copy'
-										e.dataTransfer.setData(dragType, p.item)
+									onDragStart={(e) => e.preventDefault()}
+									onPointerDown={(e) => {
+										if (e.button !== 0 || !e.isPrimary) return
+										suppressClick.current = false
+										dragging.current = {
+											pointer: e.pointerId,
+											x: e.clientX,
+											y: e.clientY,
+										}
+										e.currentTarget.setPointerCapture(e.pointerId)
 									}}
-									onClick={() => board.current?.add([p])}
+									onPointerMove={(e) => drag(e, p)}
+									onPointerUp={(e) => drag(e, p, true)}
+									onPointerCancel={cancelDrag}
+									onLostPointerCapture={cancelDrag}
+									onClick={(e) => {
+										if (!e.detail || !suppressClick.current)
+											board.current?.add([p])
+									}}
 								>
 									<Thumbnail session={session} item={p.item} />
 									<span>
@@ -322,17 +373,6 @@ export function Canvas({ view, finish }: Props) {
 						onPointerCancel={() => board.current?.cancel()}
 						onLostPointerCapture={() => board.current?.cancel()}
 						onDoubleClick={(e) => board.current?.double(e.nativeEvent)}
-						onDragOver={(e) => {
-							if (e.dataTransfer.types.includes(dragType)) e.preventDefault()
-						}}
-						onDrop={(e) => {
-							e.preventDefault()
-							const photo = photos.find(
-								(p) => p.item === e.dataTransfer.getData(dragType),
-							)
-							if (photo && board.current)
-								board.current.add([photo], board.current.point(e))
-						}}
 					/>
 					{hidden && (
 						<button className="cv-show" onClick={() => hide(false)}>

@@ -99,10 +99,21 @@ test('Canvas keeps a selection intact through edits, close and native restart', 
 		await click('Отменить на холсте')
 		await stable(1)
 		expect(saved[0].turns).toBe(0)
-		await button('На холст · A2').dragTo(canvas, {
+		const second = button('На холст · A2')
+		const origin = (await second.boundingBox())!
+		await mouse.move(origin.x + 12, origin.y + 16)
+		await mouse.down()
+		await mouse.move(x + 50, y, { steps: 5 })
+		await expect(page.locator('.cv-ghost')).toBeVisible()
+		await page.keyboard.press('Escape')
+		await mouse.up()
+		await expect(page.locator('.cv-ghost')).toBeHidden()
+		await stable(1)
+		await second.dragTo(canvas, {
 			targetPosition: { x: rect.width / 2 + 128, y: rect.height / 2 },
 		})
 		await stable(2)
+		expect(saved[1].x).toBe(first.x + 128)
 		await page.keyboard.down('Shift')
 		await mouse.click(x - 170, y)
 		await page.keyboard.up('Shift')

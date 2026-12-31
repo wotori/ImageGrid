@@ -46,10 +46,10 @@ export function bounds(nodes: Piece[], photos: Library): Rect {
 }
 export function frame(b: Rect, width: number, height: number): Camera {
 	const scale =
-		b.w && b.h ? clamp(Math.min((width - 108) / b.w, (height - 132) / b.h), 0.000001, 2) : 1
+		b.w && b.h ? clamp(Math.min((width - 108) / b.w, (height - 160) / b.h), 0.000001, 2) : 1
 	return {
 		x: width / 2 - (b.x + b.w / 2) * scale,
-		y: height / 2 - (b.y + b.h / 2) * scale,
+		y: height / 2 - (b.h ? 10 : 0) - (b.y + b.h / 2) * scale,
 		scale,
 	}
 }
