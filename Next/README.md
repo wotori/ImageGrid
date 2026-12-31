@@ -19,8 +19,8 @@ The existing [Viewer](../Viewer/) remains independent of this experiment.
 
 ## Build the experiment
 
-From this directory, run `cargo run --locked --offline -- --help` with the pinned Rust
-toolchain installed. See [build and test instructions](CONTRIBUTING.md).
+From this directory, run `cargo fetch --locked` once with the pinned toolchain installed.
+Use `cargo run --locked --offline -- --help` for the available commands. See [build and test instructions](CONTRIBUTING.md).
 
 ## Try a selection
 
@@ -46,4 +46,28 @@ Posters
 ```
 
 The CLI uses the Rust core on a built-in dataset. It never opens an archive or calls a provider.
-State is in memory for one invocation. Storage, project import and the desktop client are still pending.
+Demo state lasts one invocation. Project import and the desktop client are still pending.
+
+## Edit the interview in a terminal
+
+```sh
+cargo run --locked --offline -- review
+cargo run --locked --offline -- review up next prev right film mark teaser undo redo
+```
+
+With no actions, type commands at the prompt. With actions, the command prints each state and exits.
+The brackets mark the current item. The star marks a bookmark. Start at 06, pause at the first
+full sentence and decide whether to promote it. The original sequence stays intact.
+
+| Action | Result |
+| --- | --- |
+| `up`, `down` | Promote or demote the current item |
+| `next`, `prev` | Move along the current ribbon |
+| `right`, `left` | Visit adjacent transcript items in source order |
+| `01` through `12` | Focus a specific item |
+| `film`, `teaser` | Switch to the other selection with its own focus and history |
+| `mark`, `undo`, `redo` | Toggle a bookmark or reverse/repeat the last local edit |
+| `quit` | End the in-memory session |
+
+After promoting 06, `next` goes to 09. Return with `prev` and use `right` to see 07.
+The film keeps 06 in its original ribbon. This exercise runs entirely in memory.

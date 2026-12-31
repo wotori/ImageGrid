@@ -11,12 +11,12 @@ use std::sync::Arc;
 pub const IDS: [&str; 12] = [
     "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12",
 ];
-const TIMES: [i64; 13] = [
+pub const TIMES: [i64; 13] = [
     0, 6000, 12000, 16000, 22000, 26000, 32000, 38000, 44000, 49000, 53000, 60000, 66000,
 ];
 const RIBBONS: [&str; 3] = ["material", "candidates", "final"];
 
-fn layout(sequence: &Arc<Sequence>, name: &str, levels: [usize; 12]) -> Selection {
+pub fn layout(sequence: &Arc<Sequence>, name: &str, levels: [usize; 12]) -> Selection {
     let ribbons = RIBBONS.map(|name| Ribbon {
         id: RibbonId::new(name).unwrap(),
         name: name.into(),
@@ -87,7 +87,7 @@ fn show(sequence: Sequence, index: usize, first: (&str, [usize; 12]), second: (&
     println!("  source: {} < {} > {}", left, item.as_str(), right);
 }
 
-pub fn run(index: usize) {
+pub fn interview() -> Sequence {
     let ids = IDS.map(|id| ItemId::new(id).unwrap());
     let source = Source {
         id: SourceId::new("interview-01").unwrap(),
@@ -99,21 +99,19 @@ pub fn run(index: usize) {
         interval: Some(Interval::new(TIMES[i], TIMES[i + 1]).unwrap()),
     });
     let interview = Catalog::new(ProjectId::new("city").unwrap(), [source.clone()], cuts).unwrap();
-    let (a, b) = interview
-        .item(&ids[index])
+    interview
+        .sequence(SequenceId::new("cuts").unwrap(), ids.to_vec())
         .unwrap()
-        .interval
-        .unwrap()
-        .bounds();
+}
+
+pub const TEASER: (&str, [usize; 12]) = ("teaser", [0, 2, 0, 1, 0, 1, 0, 0, 2, 1, 0, 1]);
+pub const FILM: (&str, [usize; 12]) = ("film", [1, 1, 0, 2, 1, 0, 0, 0, 1, 0, 2, 1]);
+
+pub fn run(index: usize) {
+    let ids = IDS.map(|id| ItemId::new(id).unwrap());
+    let (a, b) = (TIMES[index], TIMES[index + 1]);
     println!("Interview [{a}, {b}) ms");
-    show(
-        interview
-            .sequence(SequenceId::new("cuts").unwrap(), ids.to_vec())
-            .unwrap(),
-        index,
-        ("teaser", [0, 2, 0, 1, 0, 1, 0, 0, 2, 1, 0, 1]),
-        ("film", [1, 1, 0, 2, 1, 0, 0, 0, 1, 0, 2, 1]),
-    );
+    show(interview(), index, TEASER, FILM);
 
     let sources = IDS.map(|id| Source {
         id: SourceId::new(id).unwrap(),

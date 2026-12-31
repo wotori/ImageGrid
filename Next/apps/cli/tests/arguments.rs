@@ -66,3 +66,32 @@ fn invalid_demo_arguments_do_not_start_a_partial_demo() {
         assert!(out.stdout.is_empty());
     }
 }
+
+#[test]
+fn review_uses_distinct_navigation_modes_and_per_selection_history() {
+    let out = cli(&[
+        "review", "up", "next", "prev", "right", "film", "mark", "teaser", "undo", "redo", "film",
+    ]);
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    let states: Vec<_> = text.lines().filter(|l| l.contains("revision")).collect();
+    assert_eq!(
+        states,
+        [
+            "teaser · revision 0 · focus 06 (candidates)",
+            "teaser · revision 1 · focus 06 (final)",
+            "teaser · revision 1 · focus 09 (final)",
+            "teaser · revision 1 · focus 06 (final)",
+            "teaser · revision 1 · focus 07 (material)",
+            "film · revision 1 · focus 06 (material)",
+            "film · revision 2 · focus 06 (material)",
+            "teaser · revision 2 · focus 07 (material)",
+            "teaser · revision 3 · focus 06 (candidates)",
+            "teaser · revision 4 · focus 07 (material)",
+            "film · revision 4 · focus 06 (material)",
+        ]
+    );
+    assert!(text.contains("02 [06] 09"));
+    assert!(text.contains("[06]*"));
+    assert_eq!(cli(&["review", "unknown"]).status.code(), Some(2));
+}

@@ -1,23 +1,26 @@
 mod demo;
+mod review;
 
 use std::process::ExitCode;
 
 const HELP: &str = "ImageGrid Next — local selection tools
 
-Usage: imagegrid-next [--help | --version | demo [ID]]
+Usage: imagegrid-next [--help | --version | demo [ID] | review [actions...]]
 
   demo [ID]        Compare two selections in memory (01–12, default 06)
+  review           Try navigation and undo in a temporary interview session
   -h, --help       Show this help
   -V, --version    Show the version";
 
 fn main() -> ExitCode {
-    let args: Vec<_> = std::env::args_os().skip(1).take(3).collect();
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
         [] => println!("{HELP}"),
         [arg] if arg == "--help" || arg == "-h" => println!("{HELP}"),
         [arg] if arg == "--version" || arg == "-V" => {
             println!("imagegrid-next {}", env!("CARGO_PKG_VERSION"))
         }
+        [arg, actions @ ..] if arg == "review" => return review::run(actions),
         [arg] if arg == "demo" => demo::run(5),
         [arg, id] if arg == "demo" => {
             let Some(index) = demo::IDS.iter().position(|&i| id == i) else {

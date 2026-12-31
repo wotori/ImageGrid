@@ -27,6 +27,10 @@ def expected_rows(case, primary, secondary, index):
 
 
 class Demo(unittest.TestCase):
+    def test_review_transcript(self):
+        lines = (ROOT / "apps/cli/src/interview.txt").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines, [cut["text"] for cut in CASE["interview"]["items"]])
+
     def test_all_items(self):
         for index, cut in enumerate(CASE["interview"]["items"]):
             with self.subTest(item=cut["id"]):
