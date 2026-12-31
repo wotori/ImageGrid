@@ -35,12 +35,13 @@ pub enum Call {
     Submit,
     Status,
     Download,
+    Cancel,
 }
 impl Call {
     pub fn effect(self) -> Effect {
         match self {
             Self::Catalog | Self::Import | Self::Status | Self::Download => Effect::Read,
-            Self::Estimate | Self::Attach => Effect::Transfer,
+            Self::Cancel | Self::Estimate | Self::Attach => Effect::Transfer,
             Self::Submit => Effect::Spend,
         }
     }

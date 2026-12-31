@@ -5,7 +5,10 @@ impl Gate {
     /// A second explicit action consumes the exact quote shown to this window.
     pub fn approve(&mut self, p: &mut Project, id: &str, server: &Simulator) -> Result<(), Error> {
         let (offer, rev) = self.offer.take().ok_or_else(stale)?;
-        if id != offer.id || offer.scenario != server.scenario || p.metadata()?.id != offer.project
+        if server.disconnected
+            || id != offer.id
+            || offer.scenario != server.scenario
+            || p.metadata()?.id != offer.project
         {
             return Err(stale());
         }

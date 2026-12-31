@@ -92,6 +92,7 @@ impl Offer {
 pub struct Simulator {
     pub terms: Terms,
     pub now: u64,
+    pub disconnected: bool,
     pub scenario: Scenario,
     pub calls: Vec<Call>,
     pub submitted: Vec<(String, u8, Request)>,
@@ -157,5 +158,49 @@ pub fn result(id: &str, n: u8) -> External<ResultId> {
     External {
         scope: scope(),
         id: ResultId(format!("s3-result-{id}-{n}")),
+    }
+}
+
+/// Only the fixture can attest to a final charge. A cancellation request,
+/// error or missing connection alone never yields a settlement.
+pub enum Reply {
+    Limited {
+        retry_in: u32,
+    },
+    RejectedWithoutCharge,
+    Complete {
+        output: External<ResultId>,
+        model: String,
+        cost: u64,
+    },
+}
+impl Simulator {
+    pub fn poll(&mut self, id: &str, n: u8, first: bool) -> Result<Reply, Error> {
+        self.calls.push(Call::Status);
+        if self.scenario == Scenario::RateLimited && first {
+            return Ok(Reply::Limited { retry_in: 30 });
+        }
+        if self.scenario == Scenario::Partial && n == 3 {
+            return Ok(Reply::RejectedWithoutCharge);
+        }
+        Ok(Reply::Complete {
+            output: result(id, n),
+            model: mock::MODEL.into(),
+            cost: self.terms.per_slot.ok_or(Error::Invalid)?,
+        })
+    }
+    pub fn fetch(&mut self, n: u8, first: bool) -> Result<Vec<u8>, Error> {
+        self.calls.push(Call::Download);
+        if self.scenario == Scenario::Interrupted && first {
+            return Err(Error::Unavailable);
+        }
+        mock::MockProvider::bytes(n)
+    }
+    pub fn lookup(&mut self, id: &str, n: u8, req: &Request) -> Option<External<JobId>> {
+        self.calls.push(Call::Status);
+        self.submitted
+            .iter()
+            .any(|(i, k, r)| i == id && *k == n && r == req)
+            .then(|| job(id, n))
     }
 }

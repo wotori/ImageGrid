@@ -84,7 +84,32 @@ pub(crate) fn receipt(db: &Connection, run: &Run) -> Result<Accounted, Error> {
             .exists(params![run.id, offer.project])?
         || charges.len() != run.slots.len()
         || charges.iter().zip(&run.slots).any(|(c, s)| {
-            c.number != s.number || Some(u64::from(c.ceiling)) != offer.terms.per_slot
+            use imagegrid_providers::simulation::{job, result};
+            let finished = matches!(s.state.as_str(), "ready" | "downloading");
+            let known = finished || matches!(s.state.as_str(), "accepted" | "running" | "declined");
+            c.number != s.number
+                || Some(u64::from(c.ceiling)) != offer.terms.per_slot
+                || !matches!(
+                    s.state.as_str(),
+                    "confirmed"
+                        | "sending"
+                        | "unknown"
+                        | "stopped"
+                        | "declined"
+                        | "accepted"
+                        | "running"
+                        | "ready"
+                        | "downloading"
+                )
+                || s.attempt != u32::from(!matches!(s.state.as_str(), "confirmed" | "stopped"))
+                || s.job != known.then(|| job(&run.id, s.number).id.0)
+                || s.result != finished.then(|| result(&run.id, s.number).id.0)
+                || (s.state == "ready") != s.item.is_some()
+                || s.actual.is_some() != finished
+                || (finished && s.actual.as_ref().and_then(|a| a.credits) != c.spent.map(u64::from))
+                || c.spent.is_some()
+                    != (finished || matches!(s.state.as_str(), "stopped" | "declined"))
+                || matches!(s.state.as_str(), "stopped" | "declined") && c.spent != Some(0)
         })
     {
         return Err(Error::InvalidProject);
@@ -126,6 +151,9 @@ impl Project {
             } else {
                 Err(Error::CommandConflict)
             };
+        }
+        if tx.prepare("SELECT 1 FROM runs JOIN slots ON runs.id=slots.run WHERE historical=0 AND fingerprint=? AND state IN ('sending','unknown')")?.exists([&offer.fingerprint])? {
+            return Err(Error::InvalidInput("Resolve unknown submission first".into()));
         }
         if offer.total > u64::from(totals(&tx)?.available) {
             return Err(Error::InvalidInput("Budget exhausted".into()));

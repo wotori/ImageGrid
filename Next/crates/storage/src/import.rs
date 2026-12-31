@@ -491,10 +491,14 @@ impl Project {
             queue::{active, record},
         };
         use imagegrid_providers::mock;
-        if result.scope != mock::scope() || result.id.0 != mock::job_id(run, n) {
-            return Err(Error::Missing);
-        }
         let valid = |state: &crate::runs::Run| -> Result<Option<String>, Error> {
+            if state.snapshot.valid_guarded() {
+                if result != &imagegrid_providers::simulation::result(run, n) {
+                    return Err(Error::Missing);
+                }
+            } else if result.scope != mock::scope() || result.id.0 != mock::job_id(run, n) {
+                return Err(Error::Missing);
+            }
             let slot = state
                 .slots
                 .iter()
@@ -554,11 +558,22 @@ impl Project {
             params![report.operation, digest, encode(&report)?],
         )?;
         let item = report.added.remove(0);
-        let actual = imagegrid_creative::run::Actual {
-            model: Some(series.snapshot.request.model),
-            credits: Some(0),
-            seed: None,
-            adjusted_prompt: None,
+        let actual = if series.snapshot.valid_guarded() {
+            let bill = crate::billing::receipt(&tx, &series)?;
+            let info = slot.actual.clone().ok_or(Error::InvalidProject)?;
+            if info.credits.is_none()
+                || info.credits != bill.charges[usize::from(n) - 1].spent.map(u64::from)
+            {
+                return Err(Error::InvalidProject);
+            }
+            info
+        } else {
+            imagegrid_creative::run::Actual {
+                model: Some(series.snapshot.request.model),
+                credits: Some(0),
+                seed: None,
+                adjusted_prompt: None,
+            }
         };
         tx.execute(
             "UPDATE slots SET state='ready',item=?3,actual=?4 WHERE run=?1 AND number=?2",

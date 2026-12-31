@@ -104,7 +104,8 @@ impl Gate {
     ) -> Result<&Offer, Error> {
         let pending = self.review.take().ok_or_else(stale)?;
         let v = pending.view;
-        if ticket != v.ticket
+        if server.disconnected
+            || ticket != v.ticket
             || v.terms != server.terms
             || server.scenario != v.scenario
             || v.project != p.metadata()?.id

@@ -3,6 +3,7 @@
 pub mod budget;
 pub mod consent;
 pub mod dispatch;
+pub mod recovery;
 use imagegrid_providers::{
     External, GenerationProvider, JobId, ResultId, Status,
     mock::{self, MockProvider},

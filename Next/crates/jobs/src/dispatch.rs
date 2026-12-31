@@ -12,7 +12,8 @@ pub fn dispatch(p: &mut Project, server: &mut Simulator, id: &str) -> Result<usi
     }
     let offer = p.accounting(id)?.offer;
     let request = &run.snapshot.request;
-    if offer.scenario != server.scenario
+    if server.disconnected
+        || offer.scenario != server.scenario
         || !offer.valid(&server.terms, request.params.count, server.now)
     {
         return Err(stale());

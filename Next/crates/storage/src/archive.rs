@@ -60,9 +60,10 @@ fn ensure(ok: bool) -> Result<(), Error> {
 }
 fn check_run(p: &Project, run: &Run, owner: &str) -> Result<(), Error> {
     let snap = &run.snapshot;
-    if snap.valid_guarded() {
-        crate::billing::receipt(&p.db, run)?;
-    }
+    let billing = snap
+        .valid_guarded()
+        .then(|| crate::billing::receipt(&p.db, run))
+        .transpose()?;
     ensure(run.historical && uuid::Uuid::parse_str(&run.id).is_ok())?;
     let mut q = p.db.prepare(
         "SELECT position,item,role,version FROM run_refs WHERE run=?1 ORDER BY position",
@@ -98,7 +99,7 @@ fn check_run(p: &Project, run: &Run, owner: &str) -> Result<(), Error> {
             i + 1 == s.number as usize
                 && s.attempt <= 1
                 && s.item.is_some() == ready
-                && s.actual.is_some() == ready
+                && s.actual.is_some() == (ready || billing.is_some() && s.state == "downloading")
                 && s.job.as_ref().is_none_or(|v| v == &id)
                 && s.result
                     .as_ref()
@@ -121,10 +122,15 @@ fn check_run(p: &Project, run: &Run, owner: &str) -> Result<(), Error> {
         if let Some(actual) = &s.actual {
             ensure(
                 s.result.is_some()
-                    && actual.credits == Some(0)
-                    && actual.model.as_ref() == Some(&snap.request.model)
-                    && actual.seed.is_none()
-                    && actual.adjusted_prompt.is_none(),
+                    && if let Some(b) = &billing {
+                        actual.credits.is_some()
+                            && actual.credits == b.charges[i].spent.map(u64::from)
+                    } else {
+                        actual.credits == Some(0)
+                            && actual.model.as_ref() == Some(&snap.request.model)
+                            && actual.seed.is_none()
+                            && actual.adjusted_prompt.is_none()
+                    },
             )?;
         }
     }
@@ -222,7 +228,32 @@ fn report(p: &Project, focus: &str) -> Result<(Vec<u8>, Vec<u8>), Error> {
             todo.push_back(r.item.clone());
         }
     }
-    let index = json!({"version":1,"simulated":true,"externalFields":[],"focus":focus,"studio":studio,"runs":runs,"events":events});
+    let mut index = json!({"version":1,"simulated":true,"externalFields":[],"focus":focus,"studio":studio,"runs":runs,"events":events});
+    let mut ledger = Vec::new();
+    for run in runs.iter().filter(|r| r.snapshot.valid_guarded()) {
+        ledger.push(crate::billing::receipt(&p.db, run)?);
+    }
+    if !ledger.is_empty() {
+        text = text.replace(
+            "Симуляция · 0 кредитов.",
+            "Симуляция · без реальных списаний.",
+        );
+        text.push_str("\nУчебный бюджет · test-credit. Реальных списаний нет.\n");
+        for entry in &ledger {
+            for c in &entry.charges {
+                text.push_str(&format!(
+                    "{} · {} · {}\n",
+                    entry.offer.id,
+                    c.number,
+                    c.spent.map_or_else(
+                        || format!("резерв {}", c.ceiling),
+                        |v| format!("расход {v}")
+                    )
+                ));
+            }
+        }
+        index["simulatedBudget"] = json!(ledger);
+    }
     let data = serde_json::to_vec_pretty(&index).map_err(|_| Error::InvalidBackup)?;
     check_text(&data)?;
     Ok((data, text.into_bytes()))
