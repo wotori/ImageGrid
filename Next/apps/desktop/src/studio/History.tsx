@@ -28,6 +28,9 @@ function Info({ node, session, zoom }: { node: NodeInfo; session: string; zoom: 
 					<small>
 						Фактическая модель · {slot?.actual?.model ?? 'неизвестно'} · seed{' '}
 						{slot?.actual?.seed ?? 'неизвестен'}
+						{run.snapshot.schema === 2 && (
+							<> · Расход {slot?.actual?.credits ?? 'неизвестен'} test-credit</>
+						)}
 					</small>
 					{slot?.actual?.adjusted_prompt && <pre>{slot.actual.adjusted_prompt}</pre>}
 					<p>Что сохранить · {run.snapshot.draft.keep || '—'}</p>

@@ -1,0 +1,88 @@
+dialog:has(> .sim-queue) {
+	width: min(720px, 94vw);
+	max-height: 94dvh;
+	padding: 16px 22px;
+	overflow: auto;
+}
+.sim-queue fieldset {
+	border: none;
+	margin: 0;
+	padding: 0;
+	min-width: 0;
+}
+.sim-queue pre {
+	background: #151619;
+	padding: 14px;
+	max-height: 22vh;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.sim-queue .balance {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 10px;
+	padding: 7px 0 4px;
+}
+.sim-queue .balance b {
+	display: block;
+	font-size: 23px;
+	margin-top: 3px;
+	font-variant-numeric: tabular-nums;
+}
+.sim-queue .balance span:first-child b {
+	color: #b4edc7;
+}
+.sim-queue small {
+	display: block;
+	color: #b9bbc4;
+	overflow-wrap: anywhere;
+	margin: 4px 0;
+}
+.sim-queue .new-estimate {
+	padding-top: 12px;
+	border-top: 1px solid var(--line);
+}
+.sim-queue .slot-row,
+.sim-queue .transfer {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	margin: 6px 0;
+	background: #191a1e;
+	border-radius: 8px;
+	padding: 5px 12px;
+}
+.sim-queue .slot-row div {
+	flex: 1;
+}
+.sim-queue .slot-empty,
+.sim-queue .thumb {
+	display: grid;
+	place-items: center;
+	width: 40px;
+	height: 56px;
+	object-fit: contain;
+	background: #2c2d33;
+	color: #bbbcc2;
+}
+.sim-queue .transfer .thumb {
+	width: 72px;
+	height: 94px;
+}
+.sim-queue .proceed {
+	background: #b4edc7;
+	color: #152217;
+	font-weight: 600;
+}
+.sim-queue .proceed:disabled {
+	opacity: 0.55;
+}
+@media (max-width: 540px) {
+	.sim-queue .balance {
+		grid-template-columns: repeat(2, 1fr);
+	}
+	.sim-queue .slot-row {
+		flex-wrap: wrap;
+	}
+}

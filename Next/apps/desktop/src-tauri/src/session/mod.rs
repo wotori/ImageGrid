@@ -86,6 +86,7 @@ pub struct Workspace(Arc<Mutex<Option<Arc<Session>>>>);
 pub struct Session {
     pub key: String,
     project: Mutex<Project>,
+    pub(crate) simulator: Mutex<crate::studio::Control>,
     index: Mutex<imagegrid_storage::board::Index>,
     closed: AtomicBool,
     pub delivery: crate::delivery::Jobs,
@@ -111,6 +112,15 @@ pub fn explain(err: Error) -> String {
         }
         Error::InvalidInput(ref e) if e.starts_with("Remove credentials") => {
             "Уберите ключи доступа и временные ссылки из текста перед экспортом."
+        }
+        Error::InvalidInput(ref e) if e == "Budget exhausted" => {
+            "Недостаточно свободных учебных кредитов."
+        }
+        Error::InvalidInput(ref e) if e == "Resolve unknown submission first" => {
+            "Сначала сверьте исход предыдущего запуска."
+        }
+        Error::InvalidInput(ref e) if e == "Review required" => {
+            "Проверьте подключение и условия. Пересмотрите запрос и получите новую смету."
         }
         Error::Missing => "Карточка или отбор не найдены.",
         Error::UnsafePath => "Недоступная папка или ссылка.",
@@ -155,6 +165,7 @@ impl Workspace {
         let session = Arc::new(Session {
             key: key.clone(),
             project: Mutex::new(project),
+            simulator: Default::default(),
             index: Mutex::new(index),
             closed: AtomicBool::new(false),
             delivery: Default::default(),

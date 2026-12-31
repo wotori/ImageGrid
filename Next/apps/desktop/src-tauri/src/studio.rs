@@ -1,13 +1,18 @@
 //! Typed, session-scoped visual project operations. All launches are local.
+mod simulation;
 use crate::session::Session;
 use imagegrid_creative::Notebook;
 use imagegrid_providers::mock::{MockProvider, model};
 use serde::Deserialize;
 use serde_json::{Value, json};
+pub(crate) use simulation::Control;
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum StudioCommand {
     Load,
+    Simulation {
+        action: simulation::Action,
+    },
     Save {
         revision: u64,
         book: Box<Notebook>,
@@ -49,6 +54,11 @@ impl Session {
         use imagegrid_storage::{project::Error, runs::label};
         self.with_project(|p| {
             let reply = match cmd {
+                Simulation { action } => self
+                    .simulator
+                    .lock()
+                    .map_err(|_| Error::InvalidProject)?
+                    .handle(p, action)?,
                 Load => json!({"state":p.studio()?,"model":model()}),
                 Save { revision, book } => json!(p.save_book(revision, &book)?),
                 Publish { revision, restore } => {

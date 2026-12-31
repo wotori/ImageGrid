@@ -18,12 +18,14 @@ import {
 	type Plan,
 	type Summary,
 } from './model'
+import { Queue } from '../features/generation/Queue'
 import { Editor } from './Editor'
 import { History } from './History'
 import './studio.css'
 
 const status: Record<string, string> = {
 	draft: 'Ожидает',
+	confirmed: 'В очереди',
 	sending: 'Отправка',
 	unknown: 'Исход неизвестен',
 	accepted: 'Принято',
@@ -50,6 +52,7 @@ export function Studio({
 	const [saving, setSaving] = useState(false)
 	const [failed, setFailed] = useState(false)
 	const [busy, setBusy] = useState(false)
+	const [showQueue, setShowQueue] = useState(false)
 	const [history, setHistory] = useState(false)
 	const [selected, select] = useState<string | undefined>(view.focus ?? undefined)
 	const [tiles, setTiles] = useState<Tile[]>([])
@@ -270,16 +273,44 @@ export function Studio({
 			aria-modal="true"
 			aria-label="Визуальный проект"
 			onCancel={(e) => {
+				if (e.target !== e.currentTarget) return
 				e.preventDefault()
 				escape()
 			}}
 		>
+			{showQueue && (
+				<Queue
+					session={session}
+					initial={run?.snapshot.schema === 2 ? run.id : undefined}
+					close={(item, rev) => {
+						if (item) {
+							finish(item, rev)
+							return
+						}
+						setShowQueue(false)
+						void locked(async () => {
+							const latest = await call<{ state: State }>('load')
+							revision.current = latest.state.revision
+							setState(latest.state)
+							updateSeries((x) => x + 1)
+							refresh((x) => x + 1)
+							if (run) setRun(await call<Run>('run', { id: run.id }))
+						})
+					}}
+				/>
+			)}
 			<div className="studio-head">
 				<button disabled={busy} onClick={() => close()}>
 					← К отбору
 				</button>
 				<strong>{view.title}</strong>
-				<span className="demo-badge">Симуляция · 0 кредитов</span>
+				<button
+					disabled={busy || saving || failed || !state || !!plan || history}
+					onClick={() => setShowQueue(true)}
+				>
+					Смета и очередь
+				</button>
+				<span className="demo-badge">Симуляция · без списаний</span>
 				<span role="status">
 					{failed
 						? 'Ошибка записи'
@@ -433,6 +464,7 @@ export function Studio({
 												: status[slot.state]}
 										</button>
 										{!run.historical &&
+											run.snapshot.schema === 1 &&
 											[
 												'draft',
 												'accepted',

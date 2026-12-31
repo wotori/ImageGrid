@@ -50,6 +50,7 @@ export type Asset = {
 }
 export type Tile = Pick<Asset, 'title' | 'item' | 'run'> & { ribbon: string }
 export type Frozen = {
+	schema: number
 	brief: Version
 	draft: Draft
 	request: { prompt: string; model: string; params: Draft['params']; roles: string[] }
