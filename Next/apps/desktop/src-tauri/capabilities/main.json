@@ -1,5 +1,16 @@
 {
   "identifier": "workspace",
-  "windows": ["main"],
-  "permissions": ["allow-open-project","allow-close-project","allow-request"]
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-open-project",
+    "allow-close-project",
+    "allow-request",
+    "allow-choose-inputs",
+    "allow-confirm-import",
+    "allow-cancel-import",
+    "allow-thumbnail",
+    "allow-relink"
+  ]
 }

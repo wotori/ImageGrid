@@ -50,6 +50,29 @@ struct Content {
     size: Option<(u32, u32)>,
     cards: Vec<Card>,
 }
+pub struct Batch {
+    project: String,
+    fingerprint: String,
+    prepared: Vec<Prepared>,
+    skipped: usize,
+    pub summary: Summary,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct Summary {
+    pub new_items: usize,
+    pub repeated: usize,
+    pub skipped: usize,
+    pub unsupported: usize,
+    pub unsupported_names: Vec<String>,
+    pub files: Vec<String>,
+}
+fn checkpoint(cancelled: &dyn Fn() -> bool) -> Result<(), Error> {
+    if cancelled() {
+        return Err(Error::Io(std::io::ErrorKind::Interrupted.into()));
+    }
+    Ok(())
+}
+
 struct Prepared {
     path: PathBuf,
     source: String,
@@ -102,13 +125,26 @@ impl Project {
         if operation.trim().is_empty() {
             return Err(Error::InvalidInput("Import ID is required".into()));
         }
-        let plan = Plan::scan(paths)?;
+        let batch = self.prepare_import(Plan::scan(paths)?, &|| false)?;
+        self.commit_import(operation, batch, &|| false)
+    }
+
+    pub fn preview_import(
+        &self,
+        paths: &[PathBuf],
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Batch, Error> {
+        self.prepare_import(Plan::walk(paths, true, cancelled)?, cancelled)
+    }
+
+    fn prepare_import(&self, plan: Plan, cancelled: &dyn Fn() -> bool) -> Result<Batch, Error> {
         let mut prepared = Vec::new();
         let mut issues = Vec::new();
         let mut remaining = 32 * 1024 * 1024;
         let mut fingerprint = Sha256::new();
         let mut total = 0;
         for path in plan.files {
+            checkpoint(cancelled)?;
             let (bytes, content) = match input::parse(&path, &mut remaining) {
                 Ok(input) => input,
                 Err(problem) => {
@@ -148,6 +184,60 @@ impl Project {
             return Err(Error::Import(issues));
         }
         let fingerprint = blobs::hex(&fingerprint.finalize());
+        let mut existing = self
+            .db
+            .prepare("SELECT 1 FROM imported_sources WHERE source_id=?1")?;
+        let mut repeated = 0;
+        let mut files = Vec::new();
+        for file in &prepared {
+            checkpoint(cancelled)?;
+            if existing.exists([&file.source])? {
+                repeated += file.content.cards.len();
+            }
+            if files.len() < 32 {
+                let folder = file
+                    .path
+                    .parent()
+                    .and_then(Path::file_name)
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                files.push(format!("{folder}/{}", file.name));
+            }
+        }
+        let summary = Summary {
+            new_items: total - repeated,
+            repeated,
+            skipped: plan.skipped - plan.unsupported.len(),
+            unsupported: plan.unsupported.len(),
+            unsupported_names: plan.unsupported.into_iter().take(32).collect(),
+            files,
+        };
+        Ok(Batch {
+            project: self.metadata()?.id,
+            prepared,
+            fingerprint,
+            skipped: plan.skipped,
+            summary,
+        })
+    }
+
+    pub fn commit_import(
+        &mut self,
+        operation: &str,
+        batch: Batch,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Report, Error> {
+        self.writable()?;
+        if batch.project != self.metadata()?.id || operation.trim().is_empty() {
+            return Err(Error::InvalidInput("Invalid import context".into()));
+        }
+        let Batch {
+            prepared,
+            fingerprint,
+            skipped,
+            ..
+        } = batch;
+        checkpoint(cancelled)?;
         // Detect a reused operation before publishing even one file. Check
         // again under the write lock in case another process won the race.
         let prior: Option<String> = self
@@ -161,7 +251,8 @@ impl Project {
         if prior.as_ref().is_some_and(|key| key != &fingerprint) {
             return Err(Error::CommandConflict);
         }
-        self.publish_batch(&prepared)?;
+        self.publish_batch(&prepared, cancelled)?;
+        checkpoint(cancelled)?;
         let tx = self.write_tx()?;
         let existing: Option<(String, Vec<u8>)> = tx
             .query_row(
@@ -186,7 +277,7 @@ impl Project {
             operation: operation.into(),
             added: Vec::new(),
             revision: metadata(&tx)?.revision,
-            skipped_files: plan.skipped,
+            skipped_files: skipped,
             replayed: false,
         };
         let mut ordinal: i64 = tx.query_row(
@@ -195,6 +286,7 @@ impl Project {
             |r| r.get(0),
         )?;
         for file in prepared {
+            checkpoint(cancelled)?;
             let digest: Option<String> = tx
                 .query_row(
                     "SELECT digest FROM originals JOIN imported_sources USING(source_id)
@@ -212,6 +304,7 @@ impl Project {
             }
             append(&tx, file, &mut report, &mut ordinal)?;
         }
+        checkpoint(cancelled)?;
         if !report.added.is_empty() {
             report.revision = advance(&tx)?;
         }
@@ -224,10 +317,11 @@ impl Project {
         Ok(report)
     }
 
-    fn publish_batch(&self, files: &[Prepared]) -> Result<(), Error> {
+    fn publish_batch(&self, files: &[Prepared], cancelled: &dyn Fn() -> bool) -> Result<(), Error> {
         let mut verified = std::collections::HashSet::new();
         let mut known = self.db.prepare("SELECT 1 FROM blobs WHERE digest=?1")?;
         for file in files {
+            checkpoint(cancelled)?;
             let expected = &file.blob;
             if !verified.insert(&expected.digest) {
                 continue;
@@ -314,4 +408,52 @@ fn append(
         report.added.push(id);
     }
     Ok(())
+}
+
+impl Project {
+    pub fn item_blob(&self, item: &str) -> Result<Blob, Error> {
+        let (digest,bytes):(String,i64)=self.db.query_row(
+            "SELECT digest,bytes FROM items JOIN originals USING(source_id) JOIN blobs USING(digest)
+             WHERE items.id=?1",[item],|r|Ok((r.get(0)?,r.get(1)?))).optional()?.ok_or(Error::Missing)?;
+        Ok(Blob {
+            digest,
+            bytes: bytes.try_into().map_err(|_| Error::InvalidProject)?,
+        })
+    }
+
+    pub fn photo_bytes(&self, item: &str) -> Result<Vec<u8>, Error> {
+        use std::io::Read;
+        let expected = self.item_blob(item)?;
+        if expected.bytes > imagegrid_media::decode::MAX_BYTES as u64 {
+            return Err(Error::DamagedBlob);
+        }
+        let mut data = Vec::new();
+        blobs::verified(&self.root, &expected)?
+            .take(expected.bytes + 1)
+            .read_to_end(&mut data)?;
+        if blobs::hex(&Sha256::digest(&data)) != expected.digest {
+            return Err(Error::DamagedBlob);
+        }
+        Ok(data)
+    }
+
+    /// Relinking may fill a missing digest but never replace an existing object.
+    pub fn relink(&self, item: &str, path: &Path) -> Result<(), Error> {
+        self.writable()?;
+        let expected = self.item_blob(item)?;
+        if expected.bytes > imagegrid_media::decode::MAX_BYTES as u64 {
+            return Err(Error::DamagedBlob);
+        }
+        if !path.symlink_metadata()?.is_file() {
+            return Err(Error::UnsafePath);
+        }
+        let data = input::read_file(&path.canonicalize()?, expected.bytes as usize)
+            .map_err(|_| Error::DamagedBlob)?;
+        if blobs::hex(&Sha256::digest(&data)) != expected.digest
+            || self.publish(data.as_ref())? != expected
+        {
+            return Err(Error::DamagedBlob);
+        }
+        Ok(())
+    }
 }

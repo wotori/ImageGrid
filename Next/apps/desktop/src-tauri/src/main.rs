@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use imagegrid_desktop::session::{Reply, Request, Workspace};
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+mod files;
 
 #[tauri::command]
 async fn open_project(
@@ -44,8 +45,18 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             open_project,
             close_project,
-            request
+            request,
+            files::choose_inputs,
+            files::confirm_import,
+            files::cancel_import,
+            files::thumbnail,
+            files::relink
         ])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                window.state::<Workspace>().drop_files(paths.clone());
+            }
+        })
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("ImageGrid Next")

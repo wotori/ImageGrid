@@ -64,10 +64,20 @@ pub struct Session {
     pub key: String,
     project: Mutex<Project>,
     closed: AtomicBool,
+    pub media: crate::media::Media,
 }
 
 pub fn explain(err: Error) -> String {
     match err {
+        Error::Import(issues) => {
+            return issues
+                .iter()
+                .take(12)
+                .map(|issue| format!("{} — {}", issue.file, issue.message))
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
+        Error::Io(e) if e.kind() == std::io::ErrorKind::Interrupted => "Импорт отменён.",
         Error::Missing => "Карточка или отбор не найдены.",
         Error::UnsafePath => "Недоступная папка или ссылка.",
         Error::UnsupportedSchema(_) => "Неизвестная версия проекта.",
@@ -81,6 +91,14 @@ pub fn explain(err: Error) -> String {
     .into()
 }
 impl Workspace {
+    pub fn drop_files(&self, paths: Vec<std::path::PathBuf>) {
+        if let Ok(view) = self.0.lock()
+            && let Some(s) = view.as_ref()
+        {
+            s.media.dropped(paths);
+        }
+    }
+
     pub fn open(&self, path: &Path, create: bool) -> Result<Reply, String> {
         let mut project = if create {
             let name = path
@@ -103,6 +121,7 @@ impl Workspace {
             key: key.clone(),
             project: Mutex::new(project),
             closed: AtomicBool::new(false),
+            media: Default::default(),
         });
         let mut active = self.0.lock().map_err(|_| CLOSED)?;
         if let Some(old) = active.replace(session) {

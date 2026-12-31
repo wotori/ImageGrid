@@ -10,6 +10,7 @@ const MAX_ENTRIES: usize = 100_000;
 pub struct Plan {
     pub files: Vec<PathBuf>,
     pub skipped: usize,
+    pub unsupported: Vec<String>,
 }
 
 #[derive(Default)]
@@ -19,6 +20,7 @@ struct Walk {
     skipped: usize,
     entries: usize,
     issues: Vec<Problem>,
+    unsupported: Vec<String>,
 }
 
 pub(super) fn extension(path: &Path) -> String {
@@ -30,12 +32,19 @@ pub(super) fn extension(path: &Path) -> String {
 
 impl Plan {
     pub fn scan(paths: &[PathBuf]) -> Result<Self, Error> {
+        Self::walk(paths, false, &|| false)
+    }
+    pub(super) fn walk(
+        paths: &[PathBuf],
+        preview: bool,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, Error> {
         if paths.is_empty() {
             return Err(Error::InvalidInput("Select a file or directory".into()));
         }
         let mut walk = Walk::default();
         for path in paths {
-            walk.collect(path, 0)?;
+            walk.collect(path, 0, preview, cancelled)?;
         }
         if !walk.issues.is_empty() {
             return Err(Error::Import(walk.issues));
@@ -43,12 +52,20 @@ impl Plan {
         Ok(Plan {
             files: walk.files,
             skipped: walk.skipped,
+            unsupported: walk.unsupported,
         })
     }
 }
 
 impl Walk {
-    fn collect(&mut self, path: &Path, depth: usize) -> Result<(), Error> {
+    fn collect(
+        &mut self,
+        path: &Path,
+        depth: usize,
+        preview: bool,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), Error> {
+        super::checkpoint(cancelled)?;
         self.entries += 1;
         if self.entries > MAX_ENTRIES || depth > 64 {
             return Err(Error::InvalidInput("Import tree too large or deep".into()));
@@ -99,18 +116,24 @@ impl Walk {
             }
             children.sort();
             for entry in children {
-                self.collect(&entry, depth + 1)?;
+                self.collect(&entry, depth + 1, preview, cancelled)?;
             }
         } else if stat.is_file()
             && matches!(extension(path).as_str(), "png" | "jpg" | "jpeg" | "json")
         {
             self.files.push(full);
-        } else if depth == 0 {
+        } else if depth == 0 && !preview {
             self.issues.push(Problem::new(
                 path,
                 "Expected JPEG, PNG or a JSON transcript",
             ));
         } else {
+            self.unsupported.push(
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
             self.skipped += 1;
         }
         Ok(())

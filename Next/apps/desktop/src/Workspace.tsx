@@ -1,4 +1,7 @@
 import { useRef, useState } from 'react'
+import { Inputs } from './import/Inputs'
+import { Thumbnail } from './import/Thumbnail'
+import { invoke } from '@tauri-apps/api/core'
 import { Artwork } from './Artwork'
 import {
 	accepts,
@@ -10,10 +13,29 @@ import {
 	type Edit,
 } from './bridge/client'
 
+function time(ms: number) {
+	const minutes = Math.floor(ms / 60000)
+	const seconds = ((ms % 60000) / 1000).toFixed(3).replace(/\.000$/, '')
+	return String(minutes).padStart(2, '0') + ':' + (ms % 60000 < 10000 ? '0' : '') + seconds
+}
 export function Workspace({ initial, api }: { initial: View; api: Client }) {
 	const [view, setView] = useState(initial)
 	const [message, setMessage] = useState('')
 	const [pending, setPending] = useState(false)
+	const [version, setVersion] = useState(0)
+	async function relink(item: string) {
+		setPending(true)
+		try {
+			if (await invoke<boolean>('relink', { session: view.session, item })) {
+				setVersion((v) => v + 1)
+				setMessage('Содержимое проверено. Оригинал доступен.')
+			}
+		} catch (e) {
+			setMessage(typeof e === 'string' ? e : 'Файл не совпадает с исходным.')
+		} finally {
+			setPending(false)
+		}
+	}
 	const ticket = useRef(0)
 	async function send(action: Action, selection = view.selection, offset = view.offset) {
 		const seq = ++ticket.current
@@ -67,6 +89,9 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 					)}
 				</div>
 			</div>
+			{!view.example && (
+				<Inputs key={view.session} view={view} refresh={() => send({ op: 'state' })} />
+			)}
 			<div className="toolbar">
 				<span>
 					{view.example ? 'Пример' : pending ? 'Сохранение…' : 'На диске'} · {view.count}{' '}
@@ -122,12 +147,27 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 										onClick={() => focus(c.id)}
 									>
 										{c.text ? (
-											<span className="quote">{c.text}</span>
+											<>
+												<span className="time">
+													{time(c.startMs!)} – {time(c.endMs!)}
+												</span>
+												<span className="quote">{c.text}</span>
+											</>
 										) : view.example ? (
 											<Artwork kind="posters" variant={Number(c.id)} />
-										) : null}
+										) : (
+											<Thumbnail
+												key={view.session + c.id + version}
+												session={view.session}
+												item={c.id}
+											/>
+										)}
 										<b>
-											<small>{c.id.slice(0, 8)}</small>
+											<small>
+												{c.id.startsWith('photo-')
+													? c.id.slice(6, 12)
+													: c.id.slice(0, 8)}
+											</small>
 											{c.title}
 										</b>
 									</button>
@@ -146,7 +186,12 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 			)}
 			{selected && (
 				<footer>
-					<span>{selected.title}</span>
+					<span title={selected.text ?? selected.title}>{selected.title}</span>
+					{!view.example && (
+						<button disabled={pending} onClick={() => relink(selected.id)}>
+							Связать файл…
+						</button>
+					)}
 					{ribbons.map((r, i) => (
 						<button
 							key={r}

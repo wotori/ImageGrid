@@ -286,3 +286,93 @@ footer span {
 	margin-left: 4px;
 	font-weight: 400;
 }
+.inputs {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-wrap: wrap;
+	margin: 20px auto 10px;
+	padding: 12px;
+	border: 1px dashed #55565a;
+	border-radius: 12px;
+	color: var(--muted);
+	font-size: 14px;
+}
+.inputs button {
+	color: #ecebe9;
+}
+.inputs .primary {
+	color: #251811;
+}
+.inputs [role='alert'] {
+	width: 100%;
+	margin: 0;
+	color: #ffddce;
+	white-space: pre-line;
+}
+.inputs strong {
+	color: #b4d7b8;
+}
+.shade {
+	position: fixed;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	background: rgba(0, 0, 0, 0.62);
+	z-index: 3;
+}
+.preview {
+	width: min(520px, 90%);
+	background: #26272c;
+	color: white;
+	border: 1px solid #44454a;
+	border-radius: 16px;
+	padding: 26px;
+	box-shadow: 0 12px 50px #0006;
+}
+.preview h2 {
+	margin: 0 0 14px;
+	font-size: 23px;
+}
+.preview ul {
+	overflow: auto;
+	max-height: 34vh;
+	list-style: none;
+	padding: 0;
+}
+.preview li {
+	border-top: 1px solid #424345;
+	padding: 6px;
+	overflow-wrap: anywhere;
+}
+.unsupported {
+	color: #ffb69e;
+}
+.preview .actions {
+	margin-top: 20px;
+	justify-content: flex-end;
+}
+.thumb {
+	display: grid;
+	place-items: center;
+	width: 100%;
+	height: 138px;
+	object-fit: contain;
+	background: #1f2022;
+}
+.time {
+	display: block;
+	color: #ffab8b;
+	margin: 14px 14px 0;
+	font:
+		12px ui-monospace,
+		monospace;
+}
+.quote {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-line-clamp: 5;
+	-webkit-box-orient: vertical;
+	overflow-wrap: anywhere;
+	max-height: 118px;
+}

@@ -1,5 +1,13 @@
 fn main() {
-    let app =
-        tauri_build::AppManifest::new().commands(&["open_project", "close_project", "request"]);
+    let app = tauri_build::AppManifest::new().commands(&[
+        "open_project",
+        "close_project",
+        "request",
+        "choose_inputs",
+        "confirm_import",
+        "cancel_import",
+        "thumbnail",
+        "relink",
+    ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app)).unwrap();
 }

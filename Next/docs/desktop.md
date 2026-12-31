@@ -44,3 +44,26 @@ in-memory TypeScript examples and the persistent Rust adapter.
 
 From `apps/desktop/src-tauri`, run `cargo test --locked --test desktop_session`.
 From `Next`, run `cargo test --locked --test window` for serialized 100k-item pages.
+
+## Bring material into a project
+
+Use **+ Файлы…**, **Папка…** or drop material onto an open local project. The review
+shows new and repeated card counts, skipped paths, unsupported files and sample names.
+No input is committed until **Импортировать**. Cancellation is checked between files.
+After a late cancellation the view reports the actual transaction outcome. A failed
+batch can leave verified objects for the CLI inventory. See [storage limits](adr/003-storage.md).
+Unsupported extensions are skipped. A malformed file of a supported type blocks the
+batch. Use [the import sample](../tests/fixtures/import) to check two equal names and
+one unsupported text file.
+
+Quoted transcript items display titles and time ranges without requesting image bytes.
+Photo previews use two workers, orientation-corrected PNGs and a per-session memory
+cache capped at 60 entries and 16 MiB. To repair a missing local original, select the
+card and click **Связать файл…**. Choose a byte-identical file. The original source
+directory is unnecessary after import. A corrupted existing file is never overwritten.
+
+Run `npm run e2e` with Google Chrome installed. The two Playwright flows exercise the
+browser examples and a simulated delayed native reply. Run `cargo test --locked` in
+`src-tauri` for the native adapter, project switching, preview and recovery tests.
+On macOS build a local application bundle without publishing it using
+`npm run tauri build -- --bundles app --config '{"bundle":{"active":true}}'`.
