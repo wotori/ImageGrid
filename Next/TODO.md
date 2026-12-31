@@ -65,7 +65,7 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 [S4 evidence](docs/qa/M3.md) covers local inputs. [Live discovery](docs/generation/higgsfield.md)
 remains blocked. The application cannot access a real account.
 
-### M4 · Controlled remote generation (6/7)
+### M4 · Controlled remote generation (7/7)
 
 - [x] H07 Preview and authorize data transfer before upload or quote · after H02, P04, D02, D01, P06, H05
 - [x] H08 Confirm a binding quote and reserve budget atomically · after H03, H07
@@ -73,7 +73,10 @@ remains blocked. The application cannot access a real account.
 - [x] H10 Reconcile partial results, uncertain submissions and charges · after H09
 - [x] H11 Show per-slot progress and recovery actions · after H10, D02, D01
 - [x] H12 Connect verified MCP operations to the guarded queue · after H05, H11
-- [ ] Q04 Exercise S3 consent, failure and budget cases on a fake server · after H12, Q03
+- [x] Q04 Exercise S3 consent, failure and budget cases on a fake server · after H12, Q03
+
+[S3 evidence and screenshots](docs/qa/M4-mock.md) cover the controlled
+[Higgsfield replay](docs/generation/higgsfield.md). Live generation stays disabled.
 
 ### M5 · Reliability and distribution (0/6)
 

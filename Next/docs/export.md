@@ -56,8 +56,11 @@ Keep this folder private. It includes every selection, original, note and reject
 variant. Read `history.txt` from the chosen work back to its references and briefs.
 `history.json` contains drafts, exact requests, ordered references and simulator
 events. The archive also includes the local selection undo and redo stacks.
-External fields are empty in M2. Only the simulator supplies the recorded model
-and zero cost. An unknown seed stays unknown.
+Local demo series cost zero. For queued simulations the optional
+`simulatedBudget` section holds the approved estimate and each variant’s
+confirmed cost or outstanding reservation. An unknown seed stays unknown.
+Copies retain this accounting as history only. Transfer tickets and pending
+price offers remain in memory and cannot be restored.
 
 ```sh
 "$ig" history harbor "$item" harbor-history
@@ -67,8 +70,8 @@ and zero cost. An unknown seed stays unknown.
 
 On the home screen use **Восстановить историю…**, choose the archive, then choose
 a parent for a fresh project. The archive itself has no live project database.
-Only a current-schema catalog with matching reports, object hashes, graph and
-selection constraints can be restored. All jobs from either type of private copy
+Sealed schema 8–10 catalogs require matching reports, object hashes, graph and
+selection constraints. Older copies migrate in an isolated folder. All jobs from either type of private copy
 are historical, even if a slot was still waiting for its receipt. Branch from
 an image to start a new draft. Reconnect any missing originals before archiving.
 

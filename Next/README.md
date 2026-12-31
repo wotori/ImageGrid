@@ -23,6 +23,20 @@ leaves the device and no account is needed.
 
 [Try it locally](docs/desktop.md#visual-projects) · [M2 acceptance and limits](docs/qa/M2.md)
 
+## Start selecting before the series finishes
+
+![Two usable posters, a declined job and a held charge in the simulator](docs/qa/m4-queue.png)
+
+A2 is already in Final. The third job was declined and the fourth lost its
+reply. You can compare the first two posters now. Check the last job later
+without requesting a second generation. A late arrival leaves your selection
+and focus in place.
+
+Choose **Визуальный проект → Смета и очередь**. The [guided exercise](docs/desktop.md#estimate-and-queue)
+uses a local simulator and a budget of test credits. Inspect exactly which
+images would go out before requesting a quote. Reserve it separately and
+watch each result arrive. [Test evidence and limitations](docs/qa/M4-mock.md).
+
 ## Bring an archive into a new project
 
 ![A date and a transfer summary before copying a Classic shoot](docs/qa/m3-classic.png)

@@ -135,3 +135,25 @@ prior jobs historical. Sealed archives have a separate catalog filename. Restora
 isolates the catalog from SQLite sidecars, checks the reports against the data
 and copies domain rows through the current schema under a fresh project identity.
 See [export formats](../export.md) and [acceptance evidence](../qa/M2.md).
+
+## M4 · Simulated charges
+
+[Schema 10](../../crates/storage/migrations/010_approvals.sql) follows the
+[Classic and external provenance tables](../../crates/storage/migrations/009_provenance.sql).
+The zero-cost demo and guarded simulation have separate snapshot versions
+and provider scopes. Only native code can select the simulator.
+
+A writer verifies the snapshot, project revision, recipient, bounded integer
+price and available budget, then inserts the series, immutable approval and
+per-slot ceilings together. A null spend holds the ceiling. An explicit zero
+records a release. Settled charges cannot be revised. Recording intent precedes
+each call. No database lock is held during the provider operation. A scoped job
+ID is required to poll. A slot can already have a confirmed charge while its
+file is still downloading. Download retries reuse the same result identity.
+
+Unresolved attempts block duplicate requests, including changes to private
+notes or batch size alone. Read deadlines survive restart. The application does
+not infer a refund from an error, a missing response or a cancellation request.
+Historical rows do not consume the destination's budget. Use the supported
+portable copy or archive restore for a new instance. A raw filesystem clone
+also copies instance identity and is unsuitable for independent job processing.

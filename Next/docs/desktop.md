@@ -138,7 +138,7 @@ See [delivery and private copies](export.md) for the corresponding CLI commands.
    **Что сохранить** stays private. **Что изменить** contributes to the prompt.
    A separate confirmation can copy a decision into the working brief.
 4. Choose **Проверить запрос**. Inspect the text, variant count and attachments.
-   Only **Создать демо-серию** starts a series. The simulator always uses
+   **Создать демо-серию** starts a free local series. The simulator always uses
    the same four sample images regardless of the text. No external model runs.
 5. The series menu shows slots in number order. Select a result and open
    **История** to follow a role to a parent. Pin an image to compare two
@@ -156,10 +156,44 @@ waits for pending saves. On an error, keep the editor open to recover text.
 Reopen an interrupted series from its menu. An unresolved submission is never
 automatically retried.
 
+## Estimate and queue
+
+Open a saved visual project with a published brief, a nonempty prompt and
+up to two references. Choose **Смета и очередь**. The whole exercise runs
+locally with fixed sample images. Prices and outcomes are synthetic.
+
+1. Choose **Подключить симулятор** and **Частичный успех**. Leave the draft
+   at four variants. **Проверить перед расчётом** shows the destination,
+   model, exact prompt, roles and fingerprints of re-encoded PNGs. Original
+   bytes cannot be selected in this exercise.
+2. **Разрешить передачу и получить смету** permits the simulator to receive
+   those inputs. The quote lasts 120 seconds. **Подтвердить резерв · 40**
+   holds the available 40 test credits. The starting balance includes 40
+   spent and 20 reserved out of 100. No real credits or login are involved.
+3. Choose **Отправить из очереди** and **Проверить статусы**. Up to two
+   variants run at once. Open the second result in the board and move it
+   to Final. Return to the queue and repeat the two actions for the next pair
+   before expiry. The third is declined without charge. The fourth remains
+   unresolved and holds 10. **Сверить** looks for a matching job in the
+   current simulator session. If found, check its status to finish.
+4. **Снять ожидающие** releases only unsubmitted variants. **Запросить отмену**
+   sends a request for accepted jobs. They may still finish and incur a
+   simulated charge. If the estimate expired, stop the waiting variants
+   and review a new estimate. A paused or interrupted download can be retried
+   independently with **Повторить загрузку** after the displayed delay.
+5. Opening a project restores local state offline. Reconnect explicitly.
+   Known IDs remain usable. The simulator forgets its private lookup table
+   after the project closes. Missing evidence leaves the reservation held.
+   A private copy lists previous series as historical and starts with its
+   own test balance. Reopen the original to continue.
+
+There is no background polling. The queue controls are available only in the
+native application. See [S3](qa/M4-mock.md) for reproduction and limits.
+
 ## Verification
 
 Run `npm run e2e` with Google Chrome installed. The Playwright flows exercise the
-browser examples and a simulated delayed native reply. The [S2](qa/M2.md) and [S4](qa/M3.md) tests
+browser examples and a simulated delayed native reply. The [S2](qa/M2.md), [S3](qa/M4-mock.md) and [S4](qa/M3.md) tests
 also build native test binaries using the offline Cargo cache.
 They require Python 3 and the desktop build prerequisites. Run `cargo test --locked` in
 `src-tauri` for the native adapter, project switching, preview and recovery tests.
