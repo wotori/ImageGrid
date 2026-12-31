@@ -50,3 +50,6 @@ cargo test --locked --offline -p imagegrid-media
 cargo test --locked --offline -p imagegrid-storage
 cargo test --locked --offline -p imagegrid-next --test local_flow
 ```
+
+See the [K06–K09 verification record](docs/qa/local-workflow.md) for fault cases,
+local results and the limits of these checks.
