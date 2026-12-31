@@ -80,3 +80,30 @@ for (const count of [1000, 100000])
 			expect(mounted).toBeLessThanOrEqual(10)
 		}
 	})
+
+test('the footer never covers the current card after toolbar reflow', async ({ page }) => {
+	await page.goto('/')
+	await page.getByText('Город на плёнке').click()
+	const card = page.locator('.card[aria-pressed=true]')
+	await page.setViewportSize({ width: 760, height: 560 })
+	await page.getByRole('button', { name: 'Порядок показа' }).click()
+	await expect
+		.poll(() =>
+			card.evaluate(
+				(el) =>
+					el.getBoundingClientRect().bottom <=
+					document.querySelector('footer')!.getBoundingClientRect().top,
+			),
+		)
+		.toBe(true)
+	await page.keyboard.press('Shift+ArrowDown')
+	await expect
+		.poll(() =>
+			card.evaluate(
+				(el) =>
+					el.getBoundingClientRect().bottom <=
+					document.querySelector('footer')!.getBoundingClientRect().top,
+			),
+		)
+		.toBe(true)
+})

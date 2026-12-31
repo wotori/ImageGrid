@@ -566,3 +566,74 @@ dialog select {
 dialog button {
 	white-space: normal;
 }
+
+.tools {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px 18px;
+	flex-wrap: wrap;
+	margin: 12px 0;
+}
+.tools .toolbar,
+.tools .context {
+	margin: 0;
+}
+.tools .context {
+	margin-left: auto;
+}
+.workspace .inputs {
+	margin-bottom: 0;
+	padding: 7px 10px;
+}
+.workspace .inputs button {
+	padding: 5px 10px;
+	font-size: 14px;
+}
+@media (max-height: 840px) {
+	#root:has(.workspace) header {
+		height: 52px;
+	}
+	#root:has(.workspace) header button {
+		padding: 5px 10px;
+	}
+	.workspace {
+		padding-top: 10px;
+	}
+	.workspace .toolbar,
+	.workspace .inputs {
+		margin-top: 8px;
+	}
+	.workspace .tools {
+		margin: 8px 0;
+	}
+	.workspace .tools .toolbar {
+		margin: 0;
+	}
+	.workspace .lane {
+		padding: 3px 0;
+	}
+	.workspace footer {
+		padding: 10px 3%;
+	}
+}
+@media (max-width: 920px) {
+	.workspace .toolbar button,
+	.workspace .actions button,
+	.workspace footer button {
+		font-size: 13px;
+		padding: 5px 8px;
+	}
+	.workspace .toolbar,
+	.workspace .actions,
+	.workspace footer {
+		gap: 6px;
+	}
+	.workspace .title {
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+	.workspace footer span {
+		max-width: 27vw;
+	}
+}

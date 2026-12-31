@@ -61,10 +61,20 @@ export function Ribbon({ name, lane, size, view, cards, version, go, pending }: 
 		return () => observer.disconnect()
 	}, [])
 	useLayoutEffect(() => {
-		if (index >= 0)
-			box.current
-				?.querySelector('[aria-pressed=true]')
-				?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+		if (index < 0) return
+		const current = box.current?.querySelector('[aria-pressed=true]')
+		if (!current) return
+		const reveal = () => current.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+		reveal()
+		if (typeof ResizeObserver === 'undefined') return
+		const observer = new ResizeObserver(reveal)
+		const workspace = current.closest('main')
+		if (workspace) observer.observe(workspace)
+		window.addEventListener('resize', reveal)
+		return () => {
+			observer.disconnect()
+			window.removeEventListener('resize', reveal)
+		}
 	}, [index, view.focus, width, size])
 	const step = (d: number) =>
 		index < 0

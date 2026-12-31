@@ -58,7 +58,8 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 		setPending(true)
 		try {
 			const reply = await api.request({ ...view, options }, action, selection, offset)
-			if (seq !== ticket.current || !accepts(view, reply)) return
+			if (seq !== ticket.current) return
+			if (!accepts(view, reply)) throw new Error('Unconfirmed command')
 			if (reply.selection !== view.selection) {
 				setOrigin(null)
 				setIsolated(false)
@@ -164,7 +165,7 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 							: view.example
 								? 'Пример'
 								: 'На диске'}{' '}
-					· {view.count} карточек
+					· Карточек · {view.count}
 				</span>
 				{!view.example && (
 					<Export
@@ -208,25 +209,27 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 					{failed && <button onClick={() => send(...failed)}>Повторить действие</button>}
 				</div>
 			)}
-			{view.selection && view.count > 0 && (
-				<Annotations
-					key={view.selection}
-					card={selected}
-					lane={lane}
-					pending={pending}
-					options={view.options ?? defaults}
-					apply={(opt) => send({ op: 'state' }, view.selection, 0, opt)}
-					edit={edit}
-				/>
-			)}
-			{view.selection && selected && (
-				<Context
-					board={board}
-					go={source}
-					back={origin ? back : undefined}
-					pending={pending}
-				/>
-			)}
+			<div className="tools">
+				{view.selection && view.count > 0 && (
+					<Annotations
+						key={view.selection}
+						card={selected}
+						lane={lane}
+						pending={pending}
+						options={view.options ?? defaults}
+						apply={(opt) => send({ op: 'state' }, view.selection, 0, opt)}
+						edit={edit}
+					/>
+				)}
+				{view.selection && selected && (
+					<Context
+						board={board}
+						go={source}
+						back={origin ? back : undefined}
+						pending={pending}
+					/>
+				)}
+			</div>
 			{view.options?.tag && !selected ? (
 				<p role="status">Нет карточек с тегом «{view.options.tag}»</p>
 			) : view.count ? (
