@@ -140,12 +140,16 @@ impl Selection {
         Ok(&self.ribbons[self.placement[position]].id)
     }
 
+    pub(crate) fn positions(&self, ribbon: &RibbonId) -> Result<&BTreeSet<usize>, SelectionError> {
+        Ok(&self.members[self.ribbon_index(ribbon)?])
+    }
+
     pub fn items(
         &self,
         ribbon: &RibbonId,
     ) -> Result<impl ExactSizeIterator<Item = &ItemId> + use<'_>, SelectionError> {
-        let index = self.ribbon_index(ribbon)?;
-        Ok(self.members[index]
+        Ok(self
+            .positions(ribbon)?
             .iter()
             .map(|&i| &self.sequence.order()[i]))
     }

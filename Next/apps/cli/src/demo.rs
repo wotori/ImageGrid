@@ -1,7 +1,11 @@
 //! A fixed, in-memory S1 walkthrough. tests/check_demo.py compares the public
 //! command with the JSON scenarios without adding a production JSON dependency.
 
-use imagegrid_core::{model::*, selection::*};
+use imagegrid_core::{
+    model::*,
+    navigation::{Navigator, Step},
+    selection::*,
+};
 use std::sync::Arc;
 
 pub const IDS: [&str; 12] = [
@@ -71,13 +75,13 @@ fn show(sequence: Sequence, index: usize, first: (&str, [usize; 12]), second: (&
         item.as_str(),
         other.placement(item).unwrap().as_str()
     );
-    let source = active.sequence().order();
-    let left = index
-        .checked_sub(1)
-        .map(|p| source[p].as_str())
+    let view = Navigator::new(&active, 0);
+    let left = view
+        .source_neighbor(Step::Previous)
+        .map(ItemId::as_str)
         .unwrap_or("boundary");
-    let right = source
-        .get(index + 1)
+    let right = view
+        .source_neighbor(Step::Next)
         .map(ItemId::as_str)
         .unwrap_or("boundary");
     println!("  source: {} < {} > {}", left, item.as_str(), right);
