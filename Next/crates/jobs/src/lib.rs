@@ -2,6 +2,7 @@
 //! A renderer cannot select an adapter, provide credentials or set the price.
 pub mod budget;
 pub mod consent;
+pub mod dispatch;
 use imagegrid_providers::{
     External, GenerationProvider, JobId, ResultId, Status,
     mock::{self, MockProvider},

@@ -11,4 +11,5 @@ pub mod project;
 pub mod queue;
 pub mod runs;
 pub mod session;
+pub mod simulation;
 pub mod window;

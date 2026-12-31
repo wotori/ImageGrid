@@ -86,7 +86,13 @@ fn check_run(p: &Project, run: &Run, owner: &str) -> Result<(), Error> {
     }
     ensure(refs.next()?.is_none())?;
     for (i, s) in run.slots.iter().enumerate() {
-        let id = mock::job_id(&run.id, s.number);
+        let (id, result) = if snap.valid_guarded() {
+            use imagegrid_providers::simulation::{job, result};
+            (job(&run.id, s.number).id.0, result(&run.id, s.number).id.0)
+        } else {
+            let id = mock::job_id(&run.id, s.number);
+            (id.clone(), id)
+        };
         let ready = s.state == "ready";
         ensure(
             i + 1 == s.number as usize
@@ -96,7 +102,7 @@ fn check_run(p: &Project, run: &Run, owner: &str) -> Result<(), Error> {
                 && s.job.as_ref().is_none_or(|v| v == &id)
                 && s.result
                     .as_ref()
-                    .is_none_or(|v| v == &id && s.job.is_some())
+                    .is_none_or(|v| v == &result && s.job.is_some())
                 && matches!(
                     s.state.as_str(),
                     "draft"

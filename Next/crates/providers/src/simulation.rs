@@ -17,6 +17,8 @@ pub enum Scenario {
     Partial,
     Interrupted,
     Drift,
+    Lost,
+    RateLimited,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -92,6 +94,7 @@ pub struct Simulator {
     pub now: u64,
     pub scenario: Scenario,
     pub calls: Vec<Call>,
+    pub submitted: Vec<(String, u8, Request)>,
     pub uploads: Vec<(String, usize)>,
 }
 impl GenerationProvider for Simulator {
@@ -118,5 +121,41 @@ impl GenerationProvider for Simulator {
             credits,
             expires: self.now.saturating_add(120),
         })
+    }
+
+    fn submit(
+        &mut self,
+        req: &Request,
+        quote: &Quote,
+        attempt: &str,
+        n: u8,
+    ) -> Result<External<JobId>, Error> {
+        self.check(req)?;
+        if !quote
+            .credits
+            .is_some_and(|amount| self.terms.total(req.params.count) == Ok(amount))
+            || self.now >= quote.expires
+            || !(1..=req.params.count).contains(&n)
+        {
+            return Err(Error::Rejected);
+        }
+        self.calls.push(Call::Submit);
+        self.submitted.push((attempt.to_string(), n, req.clone()));
+        if self.scenario == Scenario::Lost || self.scenario == Scenario::Partial && n == 4 {
+            return Err(Error::UnknownSubmission);
+        }
+        Ok(job(attempt, n))
+    }
+}
+pub fn job(id: &str, n: u8) -> External<JobId> {
+    External {
+        scope: scope(),
+        id: JobId(format!("s3-{id}-{n}")),
+    }
+}
+pub fn result(id: &str, n: u8) -> External<ResultId> {
+    External {
+        scope: scope(),
+        id: ResultId(format!("s3-result-{id}-{n}")),
     }
 }
