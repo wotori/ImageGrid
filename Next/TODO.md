@@ -16,7 +16,7 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] F03 Build a reproducible Rust workspace and a minimal CLI · after F01
 - [x] F04 Reproduce the fixtures and map the Classic test suite · after F02, F03
 
-### M1 · Local selection (10/18)
+### M1 · Local selection (11/18)
 
 - [x] K01 Model stable sources, whole items, time ranges and sequence order · after F02, F03, F04
 - [x] K02 Give each selection independent ribbons, placement and focus · after K01
@@ -28,7 +28,7 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] K08 Import JPEG, PNG and UTF-8 transcript segments · after K07, F04
 - [x] K09 Run the complete local selection workflow from the CLI · after K08
 - [x] K12 Export a final selection or a portable project copy · after K09
-- [ ] D01 Bootstrap the Tauri and React desktop client · after F02, F03
+- [x] D01 Bootstrap the Tauri and React desktop client · after F02, F03
 - [ ] D02 Expose a narrow, session-scoped desktop bridge · after D01, K03, K04, K07
 - [ ] D03 Import material and generate bounded thumbnails · after D02, K08
 - [ ] D04 Virtualize ribbons and expose both navigation modes · after D02, K02, K03

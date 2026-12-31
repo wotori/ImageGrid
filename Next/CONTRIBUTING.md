@@ -53,3 +53,10 @@ cargo test --locked --offline -p imagegrid-next --test local_flow
 
 See the [K06–K09 verification record](docs/qa/local-workflow.md) for fault cases,
 local results and the limits of these checks.
+
+## Desktop
+
+See the [desktop guide](docs/desktop.md). From `apps/desktop`, run `npm ci`,
+`npm run typecheck`, `npm test`, `npm run build` and `npm run tauri dev`.
+The browser preview needs only `npm run dev`. Use `npm run tauri -- --help` for
+native commands. Run Cargo checks separately in `apps/desktop/src-tauri`.

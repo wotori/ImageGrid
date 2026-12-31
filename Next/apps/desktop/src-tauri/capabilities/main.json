@@ -1,0 +1,5 @@
+{
+  "identifier": "workspace",
+  "windows": ["main"],
+  "permissions": ["allow-open-project","allow-close-project"]
+}
