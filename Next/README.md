@@ -24,7 +24,9 @@ to return. Add tags or save a presentation order without losing the source conte
 Use **Экспорт…** or the [CLI](docs/export.md) to deliver a final selection or
 make a private project copy.
 
-[See the latest verification results and remaining platform checks](docs/qa/desktop-import.md).
+[See the M1 results and remaining platform checks](docs/qa/M1.md).
+
+![Selecting an interview in three ribbons](docs/qa/m1-board.png)
 
 ## Explore the interaction
 

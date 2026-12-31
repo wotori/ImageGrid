@@ -59,4 +59,5 @@ The physical drag gesture and full disk failure were simulated. Only macOS ran t
 native application. Real Windows and Linux execution, packaging for distribution,
 large-library latency and sustained memory measurements remain open. The 100k case
 checks page size and saved focus only. A timeout limits caller wait for the decoder.
-The worker can finish later. Delivery and portable copies currently use the CLI.
+The worker can finish later. This checkpoint covered CLI delivery. See the
+[subsequent M1 review](M1.md) for desktop export and keyboard navigation.
