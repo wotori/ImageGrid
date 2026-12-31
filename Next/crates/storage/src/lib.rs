@@ -5,6 +5,7 @@ pub mod creative;
 pub mod export;
 pub mod import;
 pub mod project;
+pub mod queue;
 pub mod runs;
 pub mod session;
 pub mod window;

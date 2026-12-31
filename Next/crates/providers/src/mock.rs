@@ -72,7 +72,7 @@ impl GenerationProvider for MockProvider {
         {
             return Err(Error::Invalid);
         }
-        let id = format!("demo-{attempt}-{slot}");
+        let id = job_id(attempt, slot);
         self.calls.push((Call::Submit, id.clone()));
         self.accepted.insert(id.clone(), slot);
         if self.lost == Some(slot) {
@@ -110,5 +110,14 @@ impl GenerationProvider for MockProvider {
             return Err(Error::Unavailable);
         }
         Self::bytes(slot)
+    }
+}
+pub fn job_id(attempt: &str, slot: u8) -> String {
+    format!("demo-{attempt}-{slot}")
+}
+impl MockProvider {
+    /// Rehydrate a known local job without sending it again.
+    pub fn resume(&mut self, attempt: &str, n: u8) {
+        self.accepted.insert(job_id(attempt, n), n);
     }
 }

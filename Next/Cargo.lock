@@ -296,6 +296,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "imagegrid-jobs"
+version = "0.1.0"
+dependencies = [
+ "imagegrid-creative",
+ "imagegrid-providers",
+ "imagegrid-storage",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "imagegrid-media"
 version = "0.1.0"
 dependencies = [

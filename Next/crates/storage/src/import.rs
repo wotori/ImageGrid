@@ -453,3 +453,115 @@ impl Project {
         Ok(())
     }
 }
+
+impl Project {
+    /// Validate a staged result with the regular importer. Other runs can point
+    /// at the same object but retain independent IDs, selections and lineage.
+    pub fn ingest_result(
+        &mut self,
+        run: &str,
+        n: u8,
+        result: &imagegrid_providers::External<imagegrid_providers::ResultId>,
+        data: &[u8],
+    ) -> Result<String, Error> {
+        use crate::{
+            creative::encode,
+            queue::{active, record},
+        };
+        use imagegrid_providers::mock;
+        use std::io::Write;
+        if result.scope != mock::scope() || result.id.0 != mock::job_id(run, n) {
+            return Err(Error::Missing);
+        }
+        let valid = |state: &crate::runs::Run| -> Result<Option<String>, Error> {
+            let slot = state
+                .slots
+                .iter()
+                .find(|s| s.number == n)
+                .ok_or(Error::Missing)?;
+            if slot.result.as_ref() != Some(&result.id.0) {
+                return Err(Error::CommandConflict);
+            }
+            match slot.state.as_str() {
+                "ready" => Ok(Some(slot.item.clone().ok_or(Error::InvalidProject)?)),
+                "downloading" => Ok(None),
+                _ => Err(Error::CommandConflict),
+            }
+        };
+        if let Some(item) = valid(&active(&self.db, run)?)? {
+            return Ok(item);
+        }
+        if data.is_empty() || data.len() > imagegrid_media::decode::MAX_BYTES {
+            return Err(Error::DamagedBlob);
+        }
+        let suffix = match imagegrid_media::decode::format(data).map_err(|_| Error::DamagedBlob)? {
+            imagegrid_media::decode::Format::Jpeg => ".jpg",
+            imagegrid_media::decode::Format::Png => ".png",
+        };
+        let mut temp = tempfile::Builder::new()
+            .suffix(suffix)
+            .tempfile_in(std::env::temp_dir().canonicalize()?)?;
+        temp.write_all(data)?;
+        temp.flush()?;
+        let (bytes, mut content) =
+            input::parse(temp.path(), &mut 0).map_err(|_| Error::DamagedBlob)?;
+        if &*bytes != data {
+            return Err(Error::DamagedBlob);
+        }
+        let blob = self.publish(bytes.as_ref())?;
+        let tx = self.write_tx()?;
+        let series = active(&tx, run)?;
+        if let Some(item) = valid(&series)? {
+            return Ok(item);
+        }
+        let slot = series
+            .slots
+            .iter()
+            .find(|s| s.number == n)
+            .ok_or(Error::Missing)?;
+        let label = format!("{}{n}", series.label);
+        let source = result.id.0.clone();
+        content.label = label.clone();
+        content.cards[0].title = label.clone();
+        content.cards[0].id = Some(source.clone());
+        let mut report = Report {
+            operation: source.clone(),
+            revision: advance(&tx)?,
+            added: vec![],
+            skipped_files: 0,
+            replayed: false,
+        };
+        let digest = blob.digest.clone();
+        let mut ordinal = slot.ordinal - 1;
+        append(
+            &tx,
+            Prepared {
+                path: temp.path().into(),
+                source,
+                name: format!("{label}{suffix}"),
+                blob,
+                content,
+            },
+            &mut report,
+            &mut ordinal,
+        )?;
+        tx.execute(
+            "INSERT INTO imports VALUES(?1,?2,?3)",
+            params![report.operation, digest, encode(&report)?],
+        )?;
+        let item = report.added.remove(0);
+        let actual = imagegrid_creative::run::Actual {
+            model: Some(series.snapshot.request.model),
+            credits: Some(0),
+            seed: None,
+            adjusted_prompt: None,
+        };
+        tx.execute(
+            "UPDATE slots SET state='ready',item=?3,actual=?4 WHERE run=?1 AND number=?2",
+            params![run, n, item, encode(&actual)?],
+        )?;
+        record(&tx, run, n, "ready")?;
+        tx.commit()?;
+        Ok(item)
+    }
+}

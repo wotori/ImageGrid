@@ -37,7 +37,7 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] D06 Export from the desktop without overwriting existing files · after D05, K12, K13
 - [x] Q01 Compare CLI and desktop results for both S1 collections · after K09, K13, D06
 
-### M2 · Visual projects and offline generation (6/13)
+### M2 · Visual projects and offline generation (8/13)
 
 - [x] H01 Define a provider interface and capability checks · after F02, F03
 - [x] H02 Exercise the full lifecycle with a local simulator · after H01
@@ -45,8 +45,8 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] P02 Compose prompts from ordered, versioned blocks · after P01, K01
 - [x] P03 Keep a cycle-free graph of references and their roles · after P01, K06, K07
 - [x] P04 Freeze each request and preserve actual result metadata · after P02, P03, H01
-- [ ] H03 Persist jobs, attempts and ordered result slots · after H01, K07, P04
-- [ ] H04 Ingest verified downloads exactly once · after H02, H03, K02, K08
+- [x] H03 Persist jobs, attempts and ordered result slots · after H01, K07, P04
+- [x] H04 Ingest verified downloads exactly once · after H02, H03, K02, K08
 - [ ] P05 Edit briefs, references and draft series · after P04, D05
 - [ ] P06 Produce complete offline series through the simulator · after P05, H02, H03, H04
 - [ ] P07 Compare versions and explore both parent paths · after P06, P03
