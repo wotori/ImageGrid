@@ -1,0 +1,10 @@
+{
+  "selection": "teaser",
+  "item": "06",
+  "steps": [
+    {"op":"move","target":"final","ribbon":"final","delta":1},
+    {"op":"move","target":"final","ribbon":"final","delta":1},
+    {"op":"undo","ribbon":"candidates","delta":2},
+    {"op":"redo","ribbon":"final","delta":3}
+  ]
+}

@@ -1,5 +1,5 @@
 {
   "identifier": "workspace",
   "windows": ["main"],
-  "permissions": ["allow-open-project","allow-close-project"]
+  "permissions": ["allow-open-project","allow-close-project","allow-request"]
 }

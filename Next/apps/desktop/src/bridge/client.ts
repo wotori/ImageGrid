@@ -3,41 +3,163 @@ import s1 from '../../../../tests/scenarios/S1.json'
 
 export type Example = 'interview' | 'posters'
 export interface Card {
-  id: string
-  title: string
-  text?: string
-  startMs?: number
-  endMs?: number
-  ribbon: string
+	id: string
+	title: string
+	text?: string | null
+	startMs?: number | null
+	endMs?: number | null
+	ribbon: string
 }
 export interface View {
-  session: string
-  title: string
-  revision: number
-  count: number
-  cards?: Card[]
-  example?: Example
+	session: string
+	project: string
+	title: string
+	revision: number
+	count: number
+	offset: number
+	selection: string | null
+	selections: { id: string; name: string }[]
+	focus: string | null
+	cards: Card[]
+	changed: string[]
+	conflict: boolean
+	replayed: boolean
+	example?: Example
 }
+export type Edit = { op: 'move'; item: string; target: string } | { op: 'undo' | 'redo' }
+export type Action =
+	| { op: 'state' | 'window' }
+	| { op: 'focus'; revision: number; item: string | null }
+	| { op: 'edit'; revision: number; id: string; edit: Edit }
+	| { op: 'create_selection'; revision: number }
 export interface Client {
-  open(example?: Example): Promise<View | null>
-  close(view: View): Promise<void>
+	open(example?: Example, create?: boolean): Promise<View | null>
+	request(view: View, action: Action, selection?: string | null, offset?: number): Promise<View>
+	close(view: View): Promise<void>
 }
 export const examples = s1
 export const desktop = isTauri()
 export const ribbons = ['material', 'candidates', 'final'] as const
 export const names = ['Материал', 'Кандидаты', 'Финал']
+const labels: Record<string, string> = {
+	teaser: 'Тизер',
+	film: 'Фильм',
+	print: 'Печать',
+	screen: 'Экран',
+}
+
+export function accepts(current: View | null, incoming: View) {
+	return (
+		current?.session === incoming.session &&
+		current.project === incoming.project &&
+		incoming.revision >= current.revision
+	)
+}
+
+interface Track {
+	cards: Card[]
+	focus: string
+	undo: Card[][]
+	redo: Card[][]
+}
+interface Demo {
+	revision: number
+	tracks: Map<string, Track>
+	receipts: Map<string, string>
+}
+const demos = new Map<string, Demo>()
+function exampleView(kind: Example): View {
+	const data = s1[kind]
+	const tracks = new Map<string, Track>()
+	for (const [id, positions] of Object.entries(data.selections)) {
+		tracks.set(id, {
+			cards: data.items.map((c, i) => ({ ...c, ribbon: ribbons[positions[i]] })),
+			undo: [],
+			redo: [],
+			focus: '06',
+		})
+	}
+	const session = crypto.randomUUID()
+	const selection = Object.keys(data.selections)[0]
+	demos.set(session, { tracks, revision: 0, receipts: new Map() })
+	return {
+		session,
+		project: kind,
+		title: data.title,
+		revision: 0,
+		count: data.items.length,
+		offset: 0,
+		selection,
+		selections: [...tracks.keys()].map((id) => ({ id, name: labels[id] })),
+		focus: '06',
+		example: kind,
+		cards: tracks.get(selection)!.cards,
+		conflict: false,
+		changed: [],
+		replayed: false,
+	}
+}
+
+function demoRequest(view: View, action: Action, selection: string | null): View {
+	const demo = demos.get(view.session)
+	const track = demo?.tracks.get(selection ?? '')
+	if (!demo || !track) throw new Error('closed')
+	const result = (conflict = false, replayed = false, changed: string[] = []): View => ({
+		...view,
+		selection,
+		focus: track.focus,
+		cards: track.cards,
+		revision: demo.revision,
+		changed,
+		conflict,
+		replayed,
+	})
+	const body = JSON.stringify([selection, action])
+	if (action.op === 'edit' && demo.receipts.has(action.id)) {
+		if (demo.receipts.get(action.id) !== body) throw new Error('id conflict')
+		return result(false, true)
+	}
+	if ('revision' in action && action.revision !== demo.revision) return result(true)
+	if (action.op === 'focus' && action.item) track.focus = action.item
+	if (action.op !== 'edit') return result()
+	const edit = action.edit
+	const old = track.cards
+	if (edit.op === 'move') {
+		if (!old.some((c) => c.id === edit.item) || !ribbons.some((r) => r === edit.target))
+			throw new Error('unknown member')
+		if (old.some((c) => c.id === edit.item && c.ribbon !== edit.target)) {
+			track.undo.push(old)
+			track.redo = []
+			track.cards = old.map((c) => (c.id === edit.item ? { ...c, ribbon: edit.target } : c))
+		}
+	} else {
+		const previous = track[edit.op].pop()
+		if (previous) {
+			track[edit.op === 'undo' ? 'redo' : 'undo'].push(old)
+			track.cards = previous
+		}
+	}
+	demo.receipts.set(action.id, body)
+	if (old !== track.cards) demo.revision++
+	return result(
+		false,
+		false,
+		old.filter((c, i) => c.ribbon !== track.cards[i].ribbon).map((c) => c.id),
+	)
+}
 
 export const client: Client = {
-  async open(example) {
-    if (!example) return invoke<View | null>('open_project')
-    const data = s1[example]
-    const positions = Object.values(data.selections)[0]
-    return {
-      session: crypto.randomUUID(), title: data.title, count: data.items.length, revision: 0, example,
-      cards: data.items.map((item, i) => ({...item, ribbon:ribbons[positions[i]]})),
-    }
-  },
-  async close(view) {
-    if (!view.example) await invoke('close_project', {session: view.session})
-  }
+	async open(example, create = false) {
+		return example ? exampleView(example) : invoke<View | null>('open_project', { create })
+	},
+	async request(view, action, selection = view.selection, offset = view.offset) {
+		if (view.example) return demoRequest(view, action, selection)
+		return invoke<View>('request', {
+			request: { session: view.session, selection, offset, action },
+		})
+	},
+	async close(view) {
+		if (view.example) demos.delete(view.session)
+		else await invoke('close_project', { session: view.session })
+	},
 }

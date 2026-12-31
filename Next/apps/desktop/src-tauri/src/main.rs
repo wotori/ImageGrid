@@ -1,65 +1,51 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use imagegrid_storage::project::{Access, Project};
-use serde::Serialize;
-use std::sync::Mutex;
+use imagegrid_desktop::session::{Reply, Request, Workspace};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
-use uuid::Uuid;
-
-#[derive(Default)]
-struct Workspace(Mutex<Option<(String, Project)>>);
-#[derive(Serialize)]
-struct Info {
-    session: String,
-    title: String,
-    revision: u64,
-    count: usize,
-}
 
 #[tauri::command]
-async fn open_project(state: tauri::State<'_, Workspace>) -> Result<Option<Info>, String> {
-    let Some(dir) = rfd::AsyncFileDialog::new().pick_folder().await else {
-        return Ok(None);
+async fn open_project(
+    state: tauri::State<'_, Workspace>,
+    create: bool,
+) -> Result<Option<Reply>, String> {
+    let dialog = rfd::AsyncFileDialog::new();
+    let choice = if create {
+        dialog
+            .set_title("Новая папка проекта")
+            .set_file_name("Новый проект")
+            .save_file()
+            .await
+    } else {
+        dialog
+            .set_title("Папка проекта ImageGrid")
+            .pick_folder()
+            .await
     };
+    let Some(dir) = choice else { return Ok(None) };
     let path = dir.path().to_owned();
-    let (project, info) = tauri::async_runtime::spawn_blocking(move || {
-        let project = Project::open(&path, Access::ReadOnly)
-            .map_err(|_| "Не удалось открыть проект ImageGrid.")?;
-        let meta = project
-            .metadata()
-            .map_err(|_| "Не удалось прочитать проект.")?;
-        let count = project
-            .items()
-            .map_err(|_| "Проверьте версию проекта.")?
-            .len();
-        Ok::<_, String>((
-            project,
-            Info {
-                session: Uuid::new_v4().to_string(),
-                title: meta.title,
-                revision: meta.revision,
-                count,
-            },
-        ))
-    })
-    .await
-    .map_err(|_| "Открытие прервано.")??;
-    *state.0.lock().map_err(|_| "Сеанс занят.")? = Some((info.session.clone(), project));
-    Ok(Some(info))
+    let ws = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || ws.open(&path, create).map(Some))
+        .await
+        .map_err(|_| "Открытие прервано.")?
 }
-
 #[tauri::command]
 fn close_project(state: tauri::State<'_, Workspace>, session: String) {
-    if let Ok(mut open) = state.0.lock()
-        && open.as_ref().is_some_and(|(key, _)| key == &session)
-    {
-        *open = None;
-    }
+    state.close(&session);
 }
-
+#[tauri::command]
+async fn request(state: tauri::State<'_, Workspace>, request: Request) -> Result<Reply, String> {
+    let ws = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || ws.request(request))
+        .await
+        .map_err(|_| "Действие прервано.")?
+}
 fn main() {
     tauri::Builder::default()
         .manage(Workspace::default())
-        .invoke_handler(tauri::generate_handler![open_project, close_project])
+        .invoke_handler(tauri::generate_handler![
+            open_project,
+            close_project,
+            request
+        ])
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("ImageGrid Next")

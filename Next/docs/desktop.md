@@ -25,3 +25,22 @@ the static resources. It does not create, sign or publish an installer. Developm
 uses a fixed loopback Vite server and a separate CSP for hot reload. The application
 accepts local navigation only, denies new windows and allows only named commands
 for its main window. No filesystem, shell, HTTP or external opener plugin is enabled.
+
+## Local projects and sessions
+
+**Новый проект** creates an unused directory with an empty selection. Opening a
+project for editing can trigger a [verified upgrade](adr/003-storage.md).
+Choose an existing selection, click a card, then choose its destination in the
+bottom bar. Undo and redo apply to that selection. The arrows above the ribbons
+page through source order in groups of up to 60 items. Ribbon counts cover the
+current page. Window virtualization and complete keyboard navigation are later tasks.
+
+Each opening has a fresh native session. No web request accepts a local path.
+Rust rejects closed sessions and returns a fresh window on revision conflict. The
+client checks session, project, revision and request order before replacing a view.
+Only the bounded page, focus, selection summaries and changed IDs cross the bridge.
+The [shared scenario](../contracts/v1/desktop/session.json) runs against both the
+in-memory TypeScript examples and the persistent Rust adapter.
+
+From `apps/desktop/src-tauri`, run `cargo test --locked --test desktop_session`.
+From `Next`, run `cargo test --locked --test window` for serialized 100k-item pages.
