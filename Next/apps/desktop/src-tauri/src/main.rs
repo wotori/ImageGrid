@@ -33,7 +33,7 @@ async fn open_project(
         return tauri::async_runtime::spawn_blocking(move || {
             let path = config
                 .and_then(|d| recent::resolve(&d))
-                .ok_or("Проект недоступен. Выберите папку заново.")?;
+                .ok_or("Не удалось проверить недавний проект. Нажмите «Открыть проект…» и выберите папку заново.")?;
             ws.open(&path, false).map(Some)
         })
         .await
