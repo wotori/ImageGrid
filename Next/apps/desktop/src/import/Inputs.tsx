@@ -1,3 +1,4 @@
+import { Library } from '../features/import-higgsfield/Library'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState } from 'react'
 import type { View } from '../bridge/client'
@@ -112,6 +113,7 @@ export function Inputs({ view, refresh }: { view: View; refresh: () => void }) {
 			<button disabled={!!status || !!preview} onClick={() => choose('folder')}>
 				Папка…
 			</button>
+			<Library view={view} disabled={!!status || !!preview} refresh={refresh} />
 			<span>Или перетащите сюда JPEG, PNG и JSON</span>
 			{message && <strong role="status">{message}</strong>}
 			{error && <div role="alert">{error}</div>}

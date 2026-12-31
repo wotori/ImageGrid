@@ -1,5 +1,6 @@
 fn main() {
     let app = tauri_build::AppManifest::new().commands(&[
+        "sources",
         "account",
         "classic",
         "open_project",

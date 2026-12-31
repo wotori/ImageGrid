@@ -1,0 +1,79 @@
+dialog:has(.library) {
+	width: min(640px, 94vw);
+	color: #eaeaf0;
+	font-size: 15px;
+}
+.library fieldset {
+	border: 0;
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+	gap: 10px;
+	padding: 0;
+	margin: 0;
+}
+.library select {
+	font-size: 14px;
+}
+.library-summary,
+.library-list label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	justify-content: space-between;
+}
+.library-summary {
+	margin: 8px 0 12px;
+}
+.library-list {
+	border-block: 1px solid var(--line);
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 3px;
+	max-height: min(28vh, 240px);
+	overflow: auto;
+	padding: 6px 0;
+}
+.library-list label {
+	margin: 0;
+	padding: 8px;
+	border-radius: 6px;
+	font-size: 14px;
+	cursor: pointer;
+	justify-content: flex-start;
+}
+.library-list label:hover {
+	background: #2c2d31;
+}
+.library-list label:has(:checked) {
+	background: #40322d;
+}
+.library-list input {
+	accent-color: var(--accent);
+}
+.library-list small {
+	margin-left: auto;
+}
+.library-result {
+	margin: 18px 0;
+}
+.library-result strong {
+	color: var(--accent);
+	font-size: 21px;
+}
+.provenance {
+	font-size: 14px;
+	overflow-wrap: anywhere;
+	padding-top: 14px;
+}
+.provenance summary {
+	cursor: pointer;
+	color: var(--accent);
+}
+.provenance p {
+	white-space: pre-wrap;
+	margin: 8px 0;
+}
+
+.workspace .library .actions .primary {
+	color: #251811;
+}

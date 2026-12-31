@@ -20,6 +20,9 @@ fn main() -> Result<(), String> {
         let session = args["session"].as_str().unwrap_or_default();
         let call = || -> Result<Value, String> {
             match v["cmd"].as_str().unwrap() {
+                "sources" => ws.get(session)?.sources(
+                    serde_json::from_value(args["action"].clone()).map_err(|e| e.to_string())?,
+                ),
                 "account" => account.handle(
                     serde_json::from_value(args["action"].clone()).map_err(|e| e.to_string())?,
                 ),

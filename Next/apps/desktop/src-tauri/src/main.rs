@@ -116,6 +116,17 @@ async fn studio(
         .await
         .map_err(|_| "Действие прервано.")?
 }
+#[tauri::command]
+async fn sources(
+    state: tauri::State<'_, Workspace>,
+    session: String,
+    action: imagegrid_desktop::sources::Action,
+) -> Result<serde_json::Value, String> {
+    let s = state.get(&session)?;
+    tauri::async_runtime::spawn_blocking(move || s.sources(action))
+        .await
+        .map_err(|_| "Импорт прерван.")?
+}
 fn main() {
     tauri::Builder::default()
         .manage(Workspace::default())
@@ -123,6 +134,7 @@ fn main() {
         .manage(imagegrid_desktop::classic::Classic::default())
         .invoke_handler(tauri::generate_handler![
             account,
+            sources,
             compat::classic,
             open_project,
             recent_project,

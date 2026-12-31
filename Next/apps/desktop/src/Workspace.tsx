@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Provenance } from './features/import-higgsfield/Library'
 import { Studio } from './studio/Studio'
 import { Export } from './export/Export'
 import { Annotations } from './annotations/Annotations'
@@ -241,6 +242,13 @@ export function Workspace({ initial, api }: { initial: View; api: Client }) {
 					/>
 				)}
 			</div>
+			{!view.example && selected && (
+				<Provenance
+					key={selected.id + '/' + view.revision}
+					session={view.session}
+					item={selected.id}
+				/>
+			)}
 			{view.options?.tag && !selected ? (
 				<p role="status">Нет карточек с тегом «{view.options.tag}»</p>
 			) : view.count ? (

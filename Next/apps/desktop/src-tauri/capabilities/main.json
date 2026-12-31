@@ -4,6 +4,7 @@
     "main"
   ],
   "permissions": [
+    "allow-sources",
     "allow-account",
     "allow-classic",
     "allow-open-project",
