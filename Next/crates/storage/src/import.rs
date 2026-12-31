@@ -1,5 +1,6 @@
 //! An ordered batch becomes visible in one SQLite commit. Files may precede
 //! the transaction and are discoverable via the unreferenced object inventory.
+pub mod external;
 mod input;
 mod plan;
 pub use plan::Plan;
@@ -455,6 +456,27 @@ impl Project {
 }
 
 impl Project {
+    fn validated_image(&self, data: &[u8]) -> Result<(Blob, Content, &'static str), Error> {
+        use std::io::Write;
+        if data.is_empty() || data.len() > imagegrid_media::decode::MAX_BYTES {
+            return Err(Error::DamagedBlob);
+        }
+        let suffix = match imagegrid_media::decode::format(data).map_err(|_| Error::DamagedBlob)? {
+            imagegrid_media::decode::Format::Jpeg => ".jpg",
+            imagegrid_media::decode::Format::Png => ".png",
+        };
+        let mut temp = tempfile::Builder::new()
+            .suffix(suffix)
+            .tempfile_in(std::env::temp_dir().canonicalize()?)?;
+        temp.write_all(data)?;
+        temp.flush()?;
+        let (bytes, content) = input::parse(temp.path(), &mut 0).map_err(|_| Error::DamagedBlob)?;
+        if &*bytes != data {
+            return Err(Error::DamagedBlob);
+        }
+        let blob = self.publish(bytes.as_ref())?;
+        Ok((blob, content, suffix))
+    }
     /// Validate a staged result with the regular importer. Other runs can point
     /// at the same object but retain independent IDs, selections and lineage.
     pub fn ingest_result(
@@ -469,7 +491,6 @@ impl Project {
             queue::{active, record},
         };
         use imagegrid_providers::mock;
-        use std::io::Write;
         if result.scope != mock::scope() || result.id.0 != mock::job_id(run, n) {
             return Err(Error::Missing);
         }
@@ -491,24 +512,7 @@ impl Project {
         if let Some(item) = valid(&active(&self.db, run)?)? {
             return Ok(item);
         }
-        if data.is_empty() || data.len() > imagegrid_media::decode::MAX_BYTES {
-            return Err(Error::DamagedBlob);
-        }
-        let suffix = match imagegrid_media::decode::format(data).map_err(|_| Error::DamagedBlob)? {
-            imagegrid_media::decode::Format::Jpeg => ".jpg",
-            imagegrid_media::decode::Format::Png => ".png",
-        };
-        let mut temp = tempfile::Builder::new()
-            .suffix(suffix)
-            .tempfile_in(std::env::temp_dir().canonicalize()?)?;
-        temp.write_all(data)?;
-        temp.flush()?;
-        let (bytes, mut content) =
-            input::parse(temp.path(), &mut 0).map_err(|_| Error::DamagedBlob)?;
-        if &*bytes != data {
-            return Err(Error::DamagedBlob);
-        }
-        let blob = self.publish(bytes.as_ref())?;
+        let (blob, mut content, suffix) = self.validated_image(data)?;
         let tx = self.write_tx()?;
         let series = active(&tx, run)?;
         if let Some(item) = valid(&series)? {
@@ -536,7 +540,7 @@ impl Project {
         append(
             &tx,
             Prepared {
-                path: temp.path().into(),
+                path: PathBuf::new(),
                 source,
                 name: format!("{label}{suffix}"),
                 blob,
