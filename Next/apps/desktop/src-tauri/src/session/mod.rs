@@ -119,6 +119,9 @@ pub fn explain(err: Error) -> String {
         Error::InvalidInput(ref e) if e == "Resolve unknown submission first" => {
             "Сначала сверьте исход предыдущего запуска."
         }
+        Error::InvalidInput(ref e) if e == "Provider changed" => {
+            "Схема провайдера изменилась. Резерв и отправка заблокированы."
+        }
         Error::InvalidInput(ref e) if e == "Review required" => {
             "Проверьте подключение и условия. Пересмотрите запрос и получите новую смету."
         }

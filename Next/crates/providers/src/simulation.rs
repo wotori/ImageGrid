@@ -1,4 +1,5 @@
 //! Synthetic remote-like service for S3. No socket, environment, key or live fallback.
+use crate::higgsfield::generation::{RECORD, Replay};
 use crate::*;
 pub const UNIT: &str = "test-credit";
 pub const ACCOUNT: &str = "sample-owner";
@@ -93,20 +94,50 @@ pub struct Simulator {
     pub terms: Terms,
     pub now: u64,
     pub disconnected: bool,
+    pub missing: Option<Call>,
+    pub media: Vec<String>,
     pub scenario: Scenario,
     pub calls: Vec<Call>,
     pub submitted: Vec<(String, u8, Request)>,
     pub uploads: Vec<(String, usize)>,
 }
+impl Simulator {
+    pub fn supported(&self, call: Call) -> bool {
+        !self.disconnected
+            && self.missing != Some(call)
+            && Replay::parse(RECORD).is_ok_and(|r| r.supports(call))
+    }
+    pub fn can_submit(&self) -> bool {
+        self.scenario != Scenario::Drift
+            && [
+                Call::Catalog,
+                Call::Attach,
+                Call::Estimate,
+                Call::Submit,
+                Call::Status,
+                Call::Download,
+            ]
+            .into_iter()
+            .all(|c| self.supported(c))
+    }
+}
 impl GenerationProvider for Simulator {
     fn catalog(&self) -> Vec<Model> {
+        let Ok(replay) = Replay::parse(RECORD) else {
+            return vec![];
+        };
+        if !self.supported(Call::Catalog) {
+            return vec![];
+        }
         vec![Model {
             credits: self.terms.per_slot,
-            ..mock::model()
+            ..replay.model()
         }]
     }
     fn attach(&mut self, role: &str, png: &[u8]) -> Result<(), Error> {
-        if !mock::model().roles.iter().any(|r| r == role) || !png.starts_with(b"\x89PNG\r\n\x1a\n")
+        if !self.supported(Call::Attach)
+            || !mock::model().roles.iter().any(|r| r == role)
+            || !png.starts_with(b"\x89PNG\r\n\x1a\n")
         {
             return Err(Error::Invalid);
         }
@@ -115,8 +146,12 @@ impl GenerationProvider for Simulator {
         Ok(())
     }
     fn estimate(&mut self, request: &Request) -> Result<Quote, Error> {
+        if !self.supported(Call::Estimate) {
+            return Err(Error::Unavailable);
+        }
         self.check(request)?;
         let credits = Some(self.terms.total(request.params.count)?);
+        higgsfield::generation::params(request, &self.media, false)?;
         self.calls.push(Call::Estimate);
         Ok(Quote {
             credits,
@@ -131,6 +166,9 @@ impl GenerationProvider for Simulator {
         attempt: &str,
         n: u8,
     ) -> Result<External<JobId>, Error> {
+        if !self.can_submit() {
+            return Err(Error::Unavailable);
+        }
         self.check(req)?;
         if !quote
             .credits
@@ -140,8 +178,11 @@ impl GenerationProvider for Simulator {
         {
             return Err(Error::Rejected);
         }
+        higgsfield::generation::params(req, &self.media, true)?;
         self.calls.push(Call::Submit);
-        self.submitted.push((attempt.to_string(), n, req.clone()));
+        let mut single = req.clone();
+        single.params.count = 1;
+        self.submitted.push((attempt.to_string(), n, single));
         if self.scenario == Scenario::Lost || self.scenario == Scenario::Partial && n == 4 {
             return Err(Error::UnknownSubmission);
         }
@@ -176,20 +217,29 @@ pub enum Reply {
 }
 impl Simulator {
     pub fn poll(&mut self, id: &str, n: u8, first: bool) -> Result<Reply, Error> {
+        if !self.supported(Call::Status) {
+            return Err(Error::Unavailable);
+        }
+        let replay = Replay::parse(RECORD)?;
         self.calls.push(Call::Status);
         if self.scenario == Scenario::RateLimited && first {
-            return Ok(Reply::Limited { retry_in: 30 });
+            return Ok(Reply::Limited {
+                retry_in: replay.job.retry_after,
+            });
         }
         if self.scenario == Scenario::Partial && n == 3 {
             return Ok(Reply::RejectedWithoutCharge);
         }
         Ok(Reply::Complete {
             output: result(id, n),
-            model: mock::MODEL.into(),
-            cost: self.terms.per_slot.ok_or(Error::Invalid)?,
+            model: replay.job.model,
+            cost: replay.job.credits,
         })
     }
     pub fn fetch(&mut self, n: u8, first: bool) -> Result<Vec<u8>, Error> {
+        if !self.supported(Call::Download) {
+            return Err(Error::Unavailable);
+        }
         self.calls.push(Call::Download);
         if self.scenario == Scenario::Interrupted && first {
             return Err(Error::Unavailable);
@@ -197,10 +247,15 @@ impl Simulator {
         mock::MockProvider::bytes(n)
     }
     pub fn lookup(&mut self, id: &str, n: u8, req: &Request) -> Option<External<JobId>> {
+        if !self.supported(Call::Status) {
+            return None;
+        }
         self.calls.push(Call::Status);
+        let mut single = req.clone();
+        single.params.count = 1;
         self.submitted
             .iter()
-            .any(|(i, k, r)| i == id && *k == n && r == req)
+            .any(|(i, k, r)| i == id && *k == n && r == &single)
             .then(|| job(id, n))
     }
 }

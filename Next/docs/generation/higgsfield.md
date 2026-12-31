@@ -50,3 +50,27 @@ unsupported required inputs and explicit write hints.
 | get_project_asset_prompt, get_project_asset_source, get_project_asset_details | Optional enrichment by project and placement IDs. Missing data stays unknown. |
 | H01 Download | Requires a separately verified file grant. Never inferred from tools/list. |
 | All other operations | Unavailable |
+
+## M4 · Guarded generation replay
+
+The desktop runs an in-process service double. Its [synthetic recording](../../tests/fixtures/generation/recovery/s3.json)
+uses a narrow projection of the available connector declarations. There is no
+authenticated discovery, live MCP client, upload endpoint, real tariff or
+proof of a provider spending cap. The test model and IDs exist only here.
+
+| Connector operation | Offline behavior |
+| --- | --- |
+| models_list | Require an explicit image model and matching aspect, roles and limits. Never choose auto. |
+| media_upload and media_confirm | After transfer approval, validate the re-encoded PNG and reuse a synthetic media ID derived from its digest. Creative roles remain ordered in the project. Wire media use the image role. |
+| estimate_image_cost | Treat as data transfer. The service double guarantees an integer ceiling in test-credit for 120 seconds. Unverified prices cannot authorize live work. |
+| generate_image | Validate the projected parameters again. Split the approved total count into single-image attempts, each with a separate durable slot. |
+| jobs_wait | Read a known scoped ID, honor the retry deadline and record the actual model and confirmed charge separately. Missing seed and prompt adjustments stay unknown. |
+| Output retrieval | Use local sample pixels only. Download links, redirects and payment fallbacks are outside the replay. |
+| Cancellation and reconciliation | Simulator controls only. A request to cancel settles nothing. Lookup requires an exact match in the in-memory service ledger. |
+
+The parser rejects incompatible operation sets and unknown response fields.
+The desktop accepts no caller-supplied tool name, response, URL, price or ID
+from a remote service. A missing operation blocks new work. Local history
+remains readable. Authorization for the catalog never authorizes a transfer,
+and a transfer never authorizes spending. H13 remains conditional on a separate
+live review, account, verified terms and explicit approval for both actions.

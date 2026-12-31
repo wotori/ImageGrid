@@ -1,0 +1,22 @@
+{
+  "schema": "s3-fixture-v1",
+  "workspace": "demo-studio",
+  "operations": {
+    "models_list": ["type"],
+    "media_upload": ["content_type", "filename", "workspace_id"],
+    "media_confirm": ["media_ids", "type", "workspace_id"],
+    "estimate_image_cost": ["params"],
+    "generate_image": ["params"],
+    "jobs_wait": ["jobs", "timeout_seconds"]
+  },
+  "catalog": {
+    "id": "poster-test-v1", "aspects": ["2:3"], "max_count": 4,
+    "roles": ["основа", "палитра", "композиция", "свет", "стиль"],
+    "max_refs": 2, "seed": null
+  },
+  "upload": {"content_type": "image/png", "confirmed": true},
+  "estimate": {"credits": 10, "credits_exact": 10, "capped": true, "unit": "test-credit"},
+  "submission": {"status": "queued", "id_prefix": "s3-"},
+  "job": {"status": "completed", "model": "poster-test-v1", "credits": 10, "retry_after": 30},
+  "result": {"id_prefix": "s3-result-", "content_type": "image/png", "source": "local-poster"}
+}

@@ -12,12 +12,13 @@ pub fn dispatch(p: &mut Project, server: &mut Simulator, id: &str) -> Result<usi
     }
     let offer = p.accounting(id)?.offer;
     let request = &run.snapshot.request;
-    if server.disconnected
+    if !server.can_submit()
         || offer.scenario != server.scenario
         || !offer.valid(&server.terms, request.params.count, server.now)
     {
         return Err(stale());
     }
+    server.media = run.snapshot.attachments.iter().flatten().cloned().collect();
     let quote = Quote {
         credits: Some(offer.total),
         expires: offer.expires,

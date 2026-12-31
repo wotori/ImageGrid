@@ -42,6 +42,7 @@ const states: Record<string, string> = {
 }
 const cases: Record<string, string> = {
 	normal: 'Все варианты готовы',
+	drift: 'Смена схемы после расчёта',
 	partial: 'Частичный успех',
 	interrupted: 'Обрыв загрузки',
 	lost: 'Потеря ответа',

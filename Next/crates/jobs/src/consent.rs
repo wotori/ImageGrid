@@ -104,7 +104,8 @@ impl Gate {
     ) -> Result<&Offer, Error> {
         let pending = self.review.take().ok_or_else(stale)?;
         let v = pending.view;
-        if server.disconnected
+        if !server.supported(imagegrid_providers::Call::Estimate)
+            || !server.supported(imagegrid_providers::Call::Attach)
             || ticket != v.ticket
             || v.terms != server.terms
             || server.scenario != v.scenario
@@ -123,6 +124,7 @@ impl Gate {
         for (role, bytes) in files {
             server.attach(&role, &bytes).map_err(|_| stale())?;
         }
+        server.media = snapshot.attachments.iter().flatten().cloned().collect();
         let quote = server.estimate(&snapshot.request).map_err(|_| stale())?;
         let offer = Offer {
             id: Uuid::new_v4().to_string(),
