@@ -16,9 +16,9 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] F03 Build a reproducible Rust workspace and a minimal CLI · after F01
 - [x] F04 Reproduce the fixtures and map the Classic test suite · after F02, F03
 
-### M1 · Local selection (0/18)
+### M1 · Local selection (1/18)
 
-- [ ] K01 Model stable sources, whole items, time ranges and sequence order · after F02, F03, F04
+- [x] K01 Model stable sources, whole items, time ranges and sequence order · after F02, F03, F04
 - [ ] K02 Give each selection independent ribbons, placement and focus · after K01
 - [ ] K03 Navigate within ribbons, source order and nested views · after K02
 - [ ] K04 Apply revisioned commands with per-selection undo and redo · after K02, K03
