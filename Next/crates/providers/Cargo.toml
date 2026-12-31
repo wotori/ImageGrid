@@ -10,3 +10,6 @@ workspace = true
 [dependencies]
 serde.workspace = true
 imagegrid-media = { path = "../media" }
+serde_json.workspace = true
+oauth2 = { version = "=5.0.0", default-features = false }
+url = "=2.5.8"

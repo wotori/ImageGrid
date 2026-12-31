@@ -2,6 +2,14 @@
 use imagegrid_desktop::session::{Reply, Request, Workspace};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 mod compat;
+use imagegrid_desktop::account::{Account, Action as AccountAction};
+#[tauri::command]
+fn account(
+    state: tauri::State<'_, Account>,
+    action: AccountAction,
+) -> Result<serde_json::Value, String> {
+    state.handle(action)
+}
 mod export;
 mod files;
 mod recent;
@@ -111,8 +119,10 @@ async fn studio(
 fn main() {
     tauri::Builder::default()
         .manage(Workspace::default())
+        .manage(Account::default())
         .manage(imagegrid_desktop::classic::Classic::default())
         .invoke_handler(tauri::generate_handler![
+            account,
             compat::classic,
             open_project,
             recent_project,

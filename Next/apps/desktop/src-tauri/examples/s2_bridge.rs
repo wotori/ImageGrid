@@ -11,6 +11,7 @@ fn main() -> Result<(), String> {
     let dir = std::env::args_os().nth(1).ok_or("Missing test directory")?;
     let path = std::path::Path::new(&dir);
     let ws = Workspace::default();
+    let account = imagegrid_desktop::account::Account::default();
     let reader = imagegrid_desktop::classic::Classic::default();
     let mut out = std::io::stdout().lock();
     for input in std::io::stdin().lock().lines() {
@@ -19,6 +20,9 @@ fn main() -> Result<(), String> {
         let session = args["session"].as_str().unwrap_or_default();
         let call = || -> Result<Value, String> {
             match v["cmd"].as_str().unwrap() {
+                "account" => account.handle(
+                    serde_json::from_value(args["action"].clone()).map_err(|e| e.to_string())?,
+                ),
                 "classic" => {
                     let a = &args["action"];
                     let key = a["key"].as_str().unwrap_or_default();

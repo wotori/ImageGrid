@@ -23,7 +23,7 @@ purpose, alternatives and maintenance cost when introducing a runtime dependency
 | K12 | tempfile 3.27.0, rustix 1.1.7 and uuid 1.29.3, all available under MIT | Private staging, exclusive rename on Linux/macOS, fresh instance IDs | Adopted for Next |
 | D01 | Tauri 2.13.1 (MIT or Apache-2.0), @tauri-apps/api 2.13.0, React and React DOM 19.3.1 (MIT) | Native window and replaceable web client | Adopted for Next |
 | D01–D03 | rfd 0.17.2 (MIT) | Native pickers with paths kept in Rust | Adopted for Next |
-| H05 | MCP client, OAuth and system credential storage | Discover authorized tools and protect tokens | Evaluate later |
+| H05 | oauth2 5.0.0 without HTTP backends, url 2.5.8, macOS security-framework 3.7.0 (MIT or Apache-2.0) | PKCE and state, URL parsing, Keychain | [Offline protocol only](generation/higgsfield.md). No live transport |
 
 ## D03 · Storage and external access
 

@@ -1,5 +1,6 @@
 //! Transport-independent contract. No credentials, account lookup or implicit fallback.
 use serde::{Deserialize, Serialize};
+pub mod higgsfield;
 pub mod mock;
 macro_rules! id {
  ($($name:ident),*)=>{$(
