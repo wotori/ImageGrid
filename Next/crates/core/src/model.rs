@@ -19,7 +19,17 @@ pub enum ModelError {
 macro_rules! id {
     ($name:ident) => {
         #[derive(Clone, Debug, Eq, PartialEq, Hash)]
+        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        #[cfg_attr(feature = "serde", serde(try_from = "String"))]
         pub struct $name(Arc<str>);
+
+        #[cfg(feature = "serde")]
+        impl TryFrom<String> for $name {
+            type Error = &'static str;
+            fn try_from(value: String) -> Result<Self, Self::Error> {
+                Self::new(&value).map_err(|_| "empty id")
+            }
+        }
 
         impl $name {
             pub fn new(value: &str) -> Result<Self, ModelError> {

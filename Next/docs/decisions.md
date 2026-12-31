@@ -20,6 +20,7 @@ Record the exact version, license, purpose, alternatives and maintenance cost in
 | --- | --- | --- | --- |
 | K05 | SQLite, public domain, via rusqlite 0.44.0, MIT | Local transactions and migrations | Approved for Next |
 | K06 | sha2 0.11.3 and cap-std 4.0.3, both available under MIT | Stream hashes and confine file creation to an open directory | Adopted for Next |
+| K07 | serde 1.0.230 and serde_json 1.0.158 | Persist typed commands and inverse edits with the schema version | Adopted for Next |
 | D01 | Tauri 2, MIT or Apache-2.0, React, MIT | Desktop integration and a replaceable web interface | Proposed |
 | H05 | MCP client, OAuth and system credential storage | Discover authorized tools and protect tokens | Evaluate later |
 

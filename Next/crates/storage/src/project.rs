@@ -27,6 +27,10 @@ const MIGRATIONS: &[(&str, &[&str])] = &[
         include_str!("../migrations/003_originals.sql"),
         &["blobs", "originals"],
     ),
+    (
+        include_str!("../migrations/004_session.sql"),
+        &["annotations", "active_view"],
+    ),
 ];
 pub const SCHEMA: i64 = MIGRATIONS.len() as i64;
 
@@ -45,6 +49,7 @@ pub enum Error {
     InvalidBackup,
     UnsafePath,
     DamagedBlob,
+    CommandConflict,
     InvalidInput(String),
     Missing,
     ReadOnly,
@@ -234,7 +239,16 @@ impl Project {
         )?;
         // Probe through a read-only handle first, including on an upgrade request.
         let probe = connect(&path, Access::ReadOnly)?;
-        inspect(&probe)?;
+        match inspect(&probe) {
+            // A killed writer may leave a hot journal. Only an explicit writable
+            // open may let SQLite roll it back, then inspect the recovered DB.
+            Err(Error::Sql(rusqlite::Error::SqliteFailure(code, _)))
+                if access == Access::ReadWrite
+                    && code.extended_code.get() == rusqlite::ffi::SQLITE_READONLY_ROLLBACK => {}
+            result => {
+                result?;
+            }
+        }
         if access == Access::ReadOnly {
             return Ok(Self {
                 root,

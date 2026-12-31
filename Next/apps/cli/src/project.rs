@@ -55,6 +55,7 @@ pub fn run(args: &[OsString]) -> ExitCode {
                 Error::UnsupportedSchema(v) => eprintln!("Unsupported project schema {v}."),
                 Error::InvalidInput(message) => eprintln!("{message}"),
                 Error::DamagedBlob => eprintln!("Original failed verification."),
+                Error::CommandConflict => eprintln!("Conflicting command ID."),
                 Error::Missing => eprintln!("Unknown ID."),
                 Error::InvalidProject => {
                     eprintln!("Expected a valid ImageGrid Next project and nonempty ID.")

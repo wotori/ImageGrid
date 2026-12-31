@@ -1,3 +1,4 @@
-//! SQLite project metadata and schema migrations. Session persistence belongs to K07.
+//! Local project persistence, verified original files and recoverable selection commands.
 pub mod blobs;
 pub mod project;
+pub mod session;

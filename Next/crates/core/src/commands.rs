@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 pub const MAX_REVISION: u64 = (1 << 53) - 1;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Operation {
     Move {
         items: Vec<ItemId>,
@@ -23,6 +24,7 @@ pub enum Operation {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Command {
     pub project: ProjectId,
     pub selection: SelectionId,
@@ -32,6 +34,7 @@ pub struct Command {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Receipt {
     pub project: ProjectId,
     pub selection: SelectionId,
@@ -50,6 +53,7 @@ pub enum CommandError {
     CommandIdConflict,
     RevisionConflict { current: u64 },
     RevisionExhausted,
+    InvalidHistory,
 }
 
 impl From<SelectionError> for CommandError {
@@ -60,6 +64,7 @@ impl From<SelectionError> for CommandError {
 
 /// A sparse delta contains everything needed to reverse the edit.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Change {
     Placement {
         item: ItemId,
@@ -130,7 +135,8 @@ pub struct Outcome {
 }
 
 #[derive(Clone)]
-struct Edit {
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Edit {
     changes: Vec<Change>,
     focus: Option<ItemId>,
 }
@@ -278,6 +284,72 @@ impl Session {
         Ok(())
     }
 
+    /// Restore the top of a persisted stack only after checking it against
+    /// the current selection. Never apply unchecked IDs from a stored delta.
+    pub fn restore_top(
+        &mut self,
+        id: &SelectionId,
+        redo: bool,
+        edit: Edit,
+    ) -> Result<(), CommandError> {
+        let track = self.tracks.get_mut(id).ok_or(CommandError::WrongContext)?;
+        let s = &track.selection;
+        let stack = if redo {
+            &mut track.redo
+        } else {
+            &mut track.undo
+        };
+        if !stack.is_empty()
+            || edit.changes.is_empty()
+            || edit.focus.is_none() != s.focus().is_none()
+        {
+            return Err(CommandError::InvalidHistory);
+        }
+        if let Some(item) = &edit.focus {
+            s.placement(item)?;
+        }
+        let mut seen = HashSet::new();
+        for change in &edit.changes {
+            let valid = match change {
+                Change::Placement {
+                    item,
+                    before,
+                    after,
+                } => {
+                    s.positions(after)?;
+                    seen.insert(Some(item)) && before != after && s.placement(item)? == before
+                }
+                Change::Note {
+                    item,
+                    before,
+                    after,
+                } => {
+                    seen.insert(Some(item))
+                        && before != after
+                        && s.annotation(item)?.cloned().unwrap_or_default() == *before
+                }
+                Change::Base { before, after } => {
+                    s.positions(after)?;
+                    seen.insert(None) && before != after && s.base() == before
+                }
+            };
+            if !valid {
+                return Err(CommandError::InvalidHistory);
+            }
+        }
+        stack.push(edit);
+        Ok(())
+    }
+
+    pub fn history_top(&self, id: &SelectionId, redo: bool) -> Option<&Edit> {
+        let track = self.tracks.get(id)?;
+        if redo {
+            track.redo.last()
+        } else {
+            track.undo.last()
+        }
+    }
+
     pub fn execute(&mut self, command: Command) -> Result<Outcome, CommandError> {
         if command.project != self.project {
             return Err(CommandError::WrongContext);
@@ -334,5 +406,18 @@ impl Session {
             changes: edit.changes,
             replayed: false,
         })
+    }
+}
+
+impl Receipt {
+    /// A delayed acknowledgement can only settle this exact pending request.
+    /// The caller still owns the open view and must never rewind a newer revision.
+    pub fn acknowledges(&self, pending: &Command, current_revision: u64) -> bool {
+        self.project == pending.project
+            && self.selection == pending.selection
+            && self.id == pending.id
+            && pending.expected_revision == current_revision
+            && (self.revision == current_revision
+                || current_revision.checked_add(1) == Some(self.revision))
     }
 }

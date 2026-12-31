@@ -16,7 +16,7 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] F03 Build a reproducible Rust workspace and a minimal CLI · after F01
 - [x] F04 Reproduce the fixtures and map the Classic test suite · after F02, F03
 
-### M1 · Local selection (6/18)
+### M1 · Local selection (7/18)
 
 - [x] K01 Model stable sources, whole items, time ranges and sequence order · after F02, F03, F04
 - [x] K02 Give each selection independent ribbons, placement and focus · after K01
@@ -24,7 +24,7 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] K04 Apply revisioned commands with per-selection undo and redo · after K02, K03
 - [x] K05 Create and migrate SQLite projects safely · after K02
 - [x] K06 Copy and verify originals in a content-addressed store · after K05
-- [ ] K07 Restore state, focus and history after a crash · after K04, K05, K06
+- [x] K07 Restore state, focus and history after a crash · after K04, K05, K06
 - [ ] K08 Import JPEG, PNG and UTF-8 transcript segments · after K07, F04
 - [ ] K09 Run the complete local selection workflow from the CLI · after K08
 - [ ] K12 Export a final selection or a portable project copy · after K09

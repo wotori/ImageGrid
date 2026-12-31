@@ -10,9 +10,8 @@ of both SQLite and the CLI.
 
 One new local directory holds `project.sqlite3`. The singleton row stores an opaque project ID,
 title and revision. Creating a project requires a new directory. Opening a missing project
-never creates it. Read-only access never requests an upgrade. Only project metadata can be
-written through the current public API. The rest of the schema prepares for K06 and K07.
-Interactive selections, focus, history and command receipts are still in memory.
+never creates it. Read-only access never requests an upgrade. Read-only access never rolls back a hot journal.
+Open for writing once to let SQLite recover after a crash.
 
 - [Schema 1](../../crates/storage/migrations/001_project.sql) stores sources, whole items or
   half-open intervals, and per-sequence positions. Both an item ID and an ordinal must be
@@ -54,3 +53,18 @@ unregistered digest. The read-only inventory reports these without deleting them
 A concurrent import can still be using a reported file. Never delete on this signal.
 Directory entries are synced on Unix. This protocol does not protect against a
 malicious process with write access to the project, physical media loss or faulty disks.
+
+## K07 · Transaction and recovery
+
+[Schema 4](../../crates/storage/migrations/004_session.sql) adds annotations and the
+active selection. A write transaction checks the project and command ID before checking
+the revision. Exact retries receive their saved receipt without changes. A different
+request with that ID conflicts. Even no-ops have receipts but leave history and revision
+untouched. New edits clear only the edited selection's redo stack.
+
+The storage adapter reconstructs one selection and validates the required stack head
+against it. The core computes the edit and its inverse. Changes, history, focus, receipt
+and revision commit together before acknowledgement. Schema migrations must preserve
+the typed JSON stored in the history and receipts or explicitly convert it. A client
+checks the pending project, selection, operation ID and revision before accepting an
+acknowledgement. Navigation changes the saved view without advancing the edit revision.
