@@ -53,14 +53,17 @@ See the [design decisions](docs/decisions.md) and [acceptance scenarios](docs/sc
 - [x] P08 Separate final delivery from a full creative archive · after P07, D06
 - [x] Q02 Reopen the S2 project offline and trace both branches · after Q01, P08
 
-### M3 · Compatibility and import (5/6)
+### M3 · Compatibility and import (6/6)
 
 - [x] K10 Read a Classic 3.1 revision without modifying the index · after K01, F04
 - [x] K11 Map supported Classic data into a new project via the CLI · after K09, K10, K13
 - [x] D07 Preview and import Classic data from the desktop · after K11, D05
-- [x] H05 Verify MCP authentication and tool discovery with read-only access · after H01, D02
-- [x] H06 Import existing Higgsfield work and available prompts · after H04, H05, D01, P07
-- [ ] Q03 Verify S4 import fidelity, deduplication and offline access · after D07, H06, Q02
+- [x] H05 Verify read-only MCP authentication and discovery against a test server · after H01, D02
+- [x] H06 Import existing works and available prompts from a synthetic Higgsfield catalog · after H04, H05, D01, P07
+- [x] Q03 Verify S4 import fidelity, deduplication and offline access · after D07, H06, Q02
+
+[S4 evidence](docs/qa/M3.md) covers local inputs. [Live discovery](docs/generation/higgsfield.md)
+remains blocked. The application cannot access a real account.
 
 ### M4 · Controlled remote generation (0/7)
 

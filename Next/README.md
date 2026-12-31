@@ -23,6 +23,20 @@ leaves the device and no account is needed.
 
 [Try it locally](docs/desktop.md#visual-projects) · [M2 acceptance and limits](docs/qa/M2.md)
 
+## Bring an archive into a new project
+
+![A date and a transfer summary before copying a Classic shoot](docs/qa/m3-classic.png)
+
+Choose **Импорт Classic…** and select a [Classic 3.1 shoot](docs/compatibility.md).
+Pick a revision, review missing originals and choose a separate destination.
+Each collection keeps its membership, order and focus in the new project.
+
+The **Higgsfield…** button opens a local practice catalog. One poster belongs
+to two folders. Selecting both gives it one card and two source links. You
+can move it to Final, add a note and import it again without losing that choice.
+[See the offline walkthrough](docs/qa/M3.md). [Cloud access](docs/generation/higgsfield.md)
+is disabled.
+
 ## Open the workspace
 
 ![Offline examples in the browser client](docs/qa/start-screen.png)

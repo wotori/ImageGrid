@@ -26,6 +26,26 @@ uses a fixed loopback Vite server and a separate CSP for hot reload. The applica
 accepts local navigation only, denies new windows and allows only named commands
 for its main window. No filesystem, shell, HTTP or external opener plugin is enabled.
 
+## Import a Classic shoot or try the local catalog
+
+Use **Импорт Classic…** on the start screen. Choose the shoot or its
+`.ImageGrid` child, select a date and check the summary. Choose a destination
+outside the archive. Next creates a new subdirectory and opens the copy.
+If a revision failed during a Classic save, explicitly choose an older one.
+Read the [supported fields and limits](compatibility.md) before importing.
+
+For a separate offline exercise open a local project, choose **Higgsfield…**,
+then **Exhibition · демо** → **Harbor**. Select folders and placements.
+Changing folders clears the selection. Check the unique count before confirming.
+Open the source line above the ribbons to inspect the available prompt, model
+and folder IDs. **Повторить пропущенные** retries outstanding files only.
+The [cloud adapter](generation/higgsfield.md) is disabled.
+
+New files and studio results belong to the main sequence. Use **Classic** to
+see them after importing a shoot. **Показать в отборе** opens a result in the
+current collection when it belongs there, otherwise it opens the main view.
+Collection membership stays unchanged.
+
 ## Local projects and sessions
 
 **Новый проект** creates an unused directory with an empty selection. Opening a
@@ -139,9 +159,9 @@ automatically retried.
 ## Verification
 
 Run `npm run e2e` with Google Chrome installed. The Playwright flows exercise the
-browser examples and a simulated delayed native reply. The [S2 test](qa/M2.md)
-also builds the CLI and the native test bridge using the offline Cargo cache.
-It requires Python 3 and the desktop build prerequisites. Run `cargo test --locked` in
+browser examples and a simulated delayed native reply. The [S2](qa/M2.md) and [S4](qa/M3.md) tests
+also build native test binaries using the offline Cargo cache.
+They require Python 3 and the desktop build prerequisites. Run `cargo test --locked` in
 `src-tauri` for the native adapter, project switching, preview and recovery tests.
 On macOS build a local application bundle without publishing it using
 `npm run tauri build -- --bundles app --config '{"bundle":{"active":true}}'`.
