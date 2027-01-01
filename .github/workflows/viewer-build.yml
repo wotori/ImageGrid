@@ -1,79 +1,94 @@
-name: Viewer build 
-
+name: Viewer compatibility
 
 on:
+  push:
+    branches: [feature/viewer-platform-checks]
   workflow_dispatch:
 
-  # XXX this gets any push -- the pattern does not work???...
-  #push:
-  #  branches: [ "master" ]
-  #  tags: v**  
-
-  release:
-    types: [published]
-
+permissions:
+  contents: read
 
 jobs:
-
-  build:
-
-    strategy:
-      matrix:
-        # XXX the mac build is broken for now -- running blind as I do 
-        #     not have a mac to test on, but I will at least fix the 
-        #     build...
-        #os: [ ubuntu-latest, windows-latest, macos-latest ]
-        os: [ ubuntu-latest, windows-latest ]
-        #os: [ macos-latest ]
-
+  smoke:
+    if: github.repository == 'wotori/ImageGrid'
+    name: Electron ${{ matrix.runtime.version }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+        runtime:
+          - version: '37.10.3'
+            ref: fe8d8b1d11816c80d56d6ff7675986b9b2486553
+          - version: '45.8.3'
+            ref: 18123db83f5ee786b936ca2ef959240a5ba47378
     defaults:
       run:
         shell: bash
-        working-directory: ./Viewer
-
+        working-directory: Viewer
+    env:
+      EXPECT_VERSION: ${{ matrix.runtime.version }}
+      SOURCE: ${{ matrix.runtime.ref }}
+      SHARP_PATCH: a67078c25cf298d032b28ab5355a4ba1c93deaa4
+      PATH_PATCH: 00af06ec77e596fe03aa5ca23ffd48c295cab1c4
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-node@v6
-
-
-    - name: Windows-specific
-      if: ${{ matrix.os == 'windows-latest' }}
-      run: |
-        choco install wget zip
-
-    - name: Ubuntu-specific
-      if: ${{ matrix.os == 'ubuntu-latest' }}
-      run: |
-        # fixes an issue when running npx sandboxing...
-        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-    - name: MacOS-specific
-      if: ${{ matrix.os == 'macos-latest' }}
-      run: |
-        brew install gnu-sed zip
-
-        echo PATH="$HOMEBREW_PREFIX/opt/zip/bin:$PATH" >> $GITHUB_ENV
-
-
-    #- name: Env
-    #  run: |
-    #    echo "VERSION=$(make version)" >> $GITHUB_ENV
-
-
-    - name: Pre-Build
-      run: make clean-all dev
-
-    - name: Build
-      run: make dist
-
-    - name: Release
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        # XXX need to create if this does not exist...
-        #gh release create release-latest -t "TEST" 
-        gh release upload release-latest ./dist/*
-
-
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install packaging tools
+        if: runner.os == 'Windows'
+        run: choco install make wget zip unzip -y --no-progress
+      - name: Prepare disposable Linux desktop
+        if: runner.os == 'Linux'
+        run: echo 'ELECTRON_DISABLE_SANDBOX=1' >> "$GITHUB_ENV"
+      - name: Check CLI indexing before launching Electron
+        run: |
+          git checkout "$SOURCE" -- .
+          git diff --exit-code "$SOURCE" -- .
+          npm ci --no-fund --no-audit
+          make ELECTRON=true dev
+          node ig.js --version
+          node -e "require('fs').mkdirSync('CLI photos'); require('sharp')({create:{width:256,height:160,channels:3,background:'red'}}).jpeg().toFile('CLI photos/01.jpg')"
+          ELECTRON_MIRROR=http://127.0.0.1:1/ node ig.js init "CLI photos"
+          test -d "CLI photos/.ImageGrid"
+          if [[ "$EXPECT_VERSION" == 45.* ]]; then
+            test ! -f node_modules/electron/path.txt
+          fi
+          git diff --exit-code "$SOURCE" -- package.json package-lock.json
+      - name: Test unmodified source, copy PNG and path, save and reopen
+        run: |
+          make dev
+          binary=$(node -p "require('electron')" | tr -d '\r')
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a node ../.github/viewer-smoke.cjs "$binary" e.js
+          else
+            node ../.github/viewer-smoke.cjs "$binary" e.js
+          fi
+      - name: Build with the two independent packaging fixes
+        run: |
+          for change in "$SHARP_PATCH" "$PATH_PATCH"; do
+            git log -1 --format='%H %s' "$change"
+            git diff "$change^" "$change" -- . | git apply --index
+          done
+          git diff --stat "$SOURCE" -- .
+          make dist
+          unzip -tq dist/*.zip
+      - name: Test the ZIP from a directory with spaces and non-ASCII characters
+        run: |
+          dir="$RUNNER_TEMP/Photo Tools Кадры #10 & 100%20"
+          unzip -q dist/*.zip -d "$dir"
+          cat "$dir/INFO"
+          test -s "$dir/resources/app.asar"
+          test -d "$dir/resources/app.asar.unpacked/node_modules/@img"
+          test ! -e "$dir/resources/default_app.asar"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a node ../.github/viewer-smoke.cjs "$dir/ig"
+          else
+            node ../.github/viewer-smoke.cjs "$dir/ig.exe"
+          fi
