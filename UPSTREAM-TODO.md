@@ -1,9 +1,18 @@
 # ImageGrid upstream patch queue
 
-**Next up — S1, keep edits pending after a failed save.** One fix per PR.
+**Next up — review S1 and E1 in the fork.** One fix per PR.
 Keep this checklist in the fork and branch each patch from `flynx/master`.
 
-## Before the first patch
+## Fork review · 2027-01-01
+
+Both drafts start at `fe8d8b1d`. Neither patch has been submitted upstream.
+
+| Patch | Local evidence on macOS arm64 | Remaining limits |
+| --- | --- | --- |
+| [S1 · #4](https://github.com/wotori/ImageGrid/pull/4/files) · `76048fe3` | Both tests failed on master and passed on Node 24 and 25 with the patch. Electron 37 kept the comment and edit through a failed write and retry. CLI exit codes were 0 and 1. | Completed sections can remain on disk after a failed save. S2 is separate. |
+| [E1 · #5](https://github.com/wotori/ImageGrid/pull/5/files) · `18123db8` | Checked rotated PNG, Unicode path and tag retention across save and reopen on Electron 37 and 45. CLI indexing ran without a runtime download. | Both versions failed with spaces in the installation path and native sharp in the stock ASAR. Check these separately. Windows and Linux remain untested. |
+
+## Before proposing a patch upstream
 
 - [x] Read Alex’s [design constraints](https://github.com/flynx/ImageGrid/pull/14#issuecomment-8267650591)
   and [review questions](https://github.com/flynx/ImageGrid/pull/14#issuecomment-8268096494).
@@ -23,18 +32,18 @@ The [writer](Viewer/imagegrid/file.js#L752-L798) catches a failed write and
 continues to report success. The [save handler](Viewer/features/filesystem.js#L2652-L2662)
 then clears the change flag. A retry can skip the missing image record.
 
-- [ ] Turn the reproduction into a small regression test. Enable `lifecycle`,
+- [x] Turn the reproduction into a small regression test. Enable `lifecycle`,
   `fs-writer`, `cache`, `changes` and `tags`. On the first save of a one-photo
   index, create a directory at `.ImageGrid/<save-id>-images.json` just before
   the real writer runs. Upstream reports `error` followed by `written` and `done`.
-- [ ] Propagate the write error. Preserve the last successful save ID, pending
+- [x] Propagate the write error. Preserve the last successful save ID, pending
   edits, save comment and recovery snapshot. Check both [history](Viewer/features/filesystem.js#L1426-L1443)
   and [UI](Viewer/features/filesystem.js#L1645-L1650) handlers. Make the failure
   visible to the user and handle rejected promises at callers.
-- [ ] Move the obstructing directory aside, retry without editing, then reopen.
+- [x] Move the obstructing directory aside, retry without editing, then reopen.
   Check the image ID **and path**. On upstream the order survived but the image
   record was missing. Also test an ordinary save and a failed directory creation.
-- [ ] Keep the existing file layout. Treat crash recovery and concurrent edits
+- [x] Keep the existing file layout. Treat crash recovery and concurrent edits
   separately. [Related tests](https://github.com/wotori/ImageGrid/blob/8a83081ff75514e67c07912f006e6fc76c9184c7/Viewer/test/storage.test.js#L37-L68).
 
 ## R1 · FIX · Move an explicit photo to the bottom ribbon
@@ -66,7 +75,7 @@ that only fail in the fork. Use disposable copies throughout.
 
 - [ ] Agree on the target version and supported systems. Compare Electron 37
   and 45 with the same shoot. Record which calls actually break.
-- [ ] On `feature/electron-45-compat`, limit changes to the runtime, required
+- [x] On `feature/electron-45-compat`, limit changes to the runtime, required
   lockfile updates and demonstrated incompatibilities. Check [Copy](Viewer/features/app.js#L362-L387),
   CLI startup, paths with spaces, native image loading and packaged launch.
 - [ ] Check PNG orientation and text path, open → edit → save → reopen and
