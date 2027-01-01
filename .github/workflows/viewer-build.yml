@@ -82,7 +82,9 @@ jobs:
       - name: Test the ZIP from a directory with spaces and non-ASCII characters
         run: |
           dir="$RUNNER_TEMP/Photo Tools Кадры #10 & 100%20"
-          unzip -q dist/*.zip -d "$dir"
+          # Info-ZIP on Windows replaces Cyrillic in the destination with '?'.
+          unzip -q dist/*.zip -d "$RUNNER_TEMP/unpacked"
+          node -e "require('node:fs').renameSync(process.argv[1], process.argv[2])" "$RUNNER_TEMP/unpacked" "$dir"
           cat "$dir/INFO"
           test -s "$dir/resources/app.asar"
           test -d "$dir/resources/app.asar.unpacked/node_modules/@img"
