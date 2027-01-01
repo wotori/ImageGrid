@@ -22,7 +22,7 @@ jobs:
           - version: '37.10.3'
             ref: fe8d8b1d11816c80d56d6ff7675986b9b2486553
           - version: '45.8.3'
-            ref: 18123db83f5ee786b936ca2ef959240a5ba47378
+            ref: f99bc3fb0cc32be324506f913446cdc8e0db757f
     defaults:
       run:
         shell: bash
