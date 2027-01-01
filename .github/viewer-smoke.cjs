@@ -10,12 +10,17 @@ const {setTimeout: delay} = require('node:timers/promises')
 const binary = path.resolve(process.argv[2])
 const source = process.argv[3] && path.resolve(process.argv[3])
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'viewer-check-'))
-const env = {...process.env, HOME: home, CFFIXED_USER_HOME: home,
-    USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home,
-    XDG_CACHE_HOME: home, XDG_DATA_HOME: home}
+const profile = path.join(home, 'profile')
+fs.mkdirSync(profile)
+const env = {...process.env}
+if(process.platform !== 'win32'){
+    Object.assign(env, {HOME: home, CFFIXED_USER_HOME: home,
+        XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, XDG_DATA_HOME: home})
+}
 delete env.NODE_PATH
 delete env.NODE_OPTIONS
-const child = spawn(binary, ['--inspect-brk=0', ...source ? [source] : []],
+const child = spawn(binary, [
+    '--inspect-brk=0', '--user-data-dir='+profile, ...source ? [source] : []],
     {cwd:source ? path.dirname(source) : path.dirname(binary), env})
 child.stdout.pipe(process.stdout)
 const timer = setTimeout(()=>{console.error('Viewer test timed out'); child.kill('SIGKILL');process.exit(1)},60000)
@@ -52,14 +57,19 @@ async function run(){
     await send('Runtime.runIfWaitingForDebugger')
     const callFrameId=await firstLine
     const r=await send('Debugger.evaluateOnCallFrame',{callFrameId,expression:
-        "process.argv=process.argv.filter(arg=>!arg.startsWith('--inspect-brk=')); process.argv",returnByValue:true})
+        "process.argv=process.argv.filter(arg=>!/^--(inspect-brk|user-data-dir)=/.test(arg)); process.argv",returnByValue:true})
     console.log('Starting',r.result.value)
     await send('Debugger.resume')
     await send('Debugger.disable')
     const electron="process.getBuiltinModule('module').createRequire(process.execPath)('electron')"
-    const state=await evaluate(`[process.versions.electron, ${electron}.app.isPackaged, ${electron}.app.getAppPath(), ${electron}.app.getPath('userData')]`)
+    const state=await evaluate(`(async()=>{
+        const {app}=${electron}
+        await app.whenReady()
+        return [process.versions.electron,app.isPackaged,app.getAppPath(),app.getPath('userData')]
+    })()`)
     console.log('Electron, packaged, app path and user data',state)
     assert.equal(state[1],!source)
+    assert.equal(fs.realpathSync(state[3]),fs.realpathSync(profile))
     if(process.env.EXPECT_VERSION) assert.equal(state[0],process.env.EXPECT_VERSION)
     const win=`${electron}.BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().split('#')[0].endsWith('/index.html'))`
     async function until(fn,label){
